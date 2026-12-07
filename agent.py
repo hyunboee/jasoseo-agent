@@ -369,6 +369,8 @@ def extract_basic_fields_from_html(url: str, title: str, html: str, text: str) -
         og_title = str(meta_title["content"]).strip()
 
     page_title = og_title or title or ""
+    # 사이트명 꼬리표 제거: "... : 인크루트 채용", "... | 잡코리아" 등
+    page_title = re.sub(r"\s*[:|\-–]\s*(인크루트|잡코리아|사람인)[^\n]*$", "", page_title).strip()
     company = "기업명 미확인"
     role = "채용 직무"
 
@@ -387,14 +389,34 @@ def extract_basic_fields_from_html(url: str, title: str, html: str, text: str) -
         if len(parts) >= 2:
             role = parts[0]
             company = parts[1]
+    elif "incruit" in url and "," in page_title and len(page_title.split(",", 1)[0].strip()) <= 30:
+        # 인크루트 제목 형식: "회사명,공고 제목"
+        company, role = [p.strip() for p in page_title.split(",", 1)]
     elif page_title:
         role = page_title[:80]
 
     # Heuristic deadline extraction (YYYY-MM-DD or YYYY.MM.DD)
     deadline = ""
-    date_match = re.search(r"(202[5-9])[.\-/](\d{1,2})[.\-/](\d{1,2})", jd_raw)
+    deadline_reliable = False
+    # 본문의 첫 날짜는 보통 '접수 시작일' 이므로, 마감 시각(23:59) 날짜 → 시작~마감 범위의 뒤쪽 날짜 순으로 고른다.
+    head = jd_raw[:6000]
+    found = []
+    for mt in re.finditer(r"(202[5-9])[.\-/](\d{1,2})[.\-/](\d{1,2})", head):
+        tail = head[mt.end():mt.end() + 14].split("\n")[0]
+        found.append((mt.group(1), mt.group(2), mt.group(3), tail))
+    date_match = None
+    if found:
+        end_like = [f for f in found if "23:59" in f[3] or "24:00" in f[3]]
+        if end_like:
+            pick, deadline_reliable = end_like[0], True
+        elif len(found) >= 2:
+            pick = max(found[:2], key=lambda f: (int(f[0]), int(f[1]), int(f[2])))
+            deadline_reliable = True
+        else:
+            pick = found[0]
+        date_match = pick
     if date_match:
-        y, m, d = date_match.groups()
+        y, m, d = date_match[0], date_match[1], date_match[2]
         deadline = f"{y}-{int(m):02d}-{int(d):02d}"
     else:
         # 연도가 없는 "~12.15", "마감 12/17" 형식 (사람인·잡코리아·인크루트 목록/상세에 흔함)
@@ -407,6 +429,7 @@ def extract_basic_fields_from_html(url: str, title: str, html: str, text: str) -
         "company": company,
         "role": role,
         "deadline": deadline,
+        "deadline_reliable": deadline_reliable,
         "jd_raw": jd_raw,
         "url": url,
     }
@@ -726,6 +749,7 @@ async def extract_and_process_page(
         "company": company,
         "role": role,
         "deadline": deadline,
+        "deadline_reliable": basic.get("deadline_reliable", False),
         "jd_raw": jd_raw,
         "questions": default_questions,
         "url": raw_url,
@@ -1188,6 +1212,11 @@ async def collect_job_only(url: str) -> Dict[str, Any]:
     """공고 본문(JD)만 수집해 '수집됨' 상태로 저장한다. AI 호출 없음 (자소서는 웹에서 선택 후 RUN)."""
     res = await scrape_job(ScrapeRequest(url=url, run_pipeline=False))
     if res.get("status") != "OK":
+        return res
+    # 마감이 확실히 지난 공고는 저장하지 않는다 (다시 열지 않도록 건너뜀 기록은 호출부가 남김)
+    if res.get("deadline_reliable") and res.get("deadline") and res["deadline"] < today_kst_str():
+        res["pipeline_skipped"] = True
+        res["skip_reason"] = f"마감 지난 공고({res['deadline']})"
         return res
     norm_url = normalize_url(url)
     dedup_key = make_dedup_key(res["company"], res["role"], res["deadline"])
