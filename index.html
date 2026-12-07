@@ -2618,6 +2618,7 @@ ${currentDraft}
       }
       const data = await res.json();
       const cand = data.candidates?.[0];
+      geminiCall.lastSources = (cand?.groundingMetadata?.groundingChunks || []).map(c => ({ url: c.web?.uri, title: c.web?.title })).filter(x => x.url);
       const text = (cand?.content?.parts || []).map(p => p.text || '').join('');
       if (!text.trim()) {
         const why = data.promptFeedback?.blockReason || cand?.finishReason || '빈 응답';
@@ -2769,16 +2770,16 @@ ${cur}`, { json: true });
    - 원문에 없으면 웹 검색으로 이 기업·직무의 이번 채용 자기소개서 문항을 찾으세요.
    - 확인되지 않으면 절대 임의로 만들지 말고 questions 를 빈 배열로, not_found 를 true 로 두세요.`}
 2) 이 공고 전용 특화 작성 지침 3~5개를 작성하세요. 공고의 담당업무·자격요건·우대사항 키워드와 내 경험의 연결 방법을 포함하세요.
-3) 기업 최근 동향과 처우(초봉·연봉·복지) 리포트를 정리하세요. 확인되지 않는 값은 '확인 불가'로 표기하세요.
+3) 웹 검색으로 확인되는 기업 최근 6개월 동향과 처우(초봉·연봉·복지) 리포트를 정리하세요. 검색으로 확인되지 않은 내용은 쓰지 말고, 값을 모르면 '확인 불가'로 표기하세요. 출처 URL은 직접 쓰지 마세요(검색 출처는 시스템이 따로 붙입니다).
 
 반드시 JSON 만 출력:
 {"not_found": false,
  "questions": [{"title": "1. 문항 제목", "question": "문항 원문", "limit": 700}],
  "specialized_prompt": "특화 지침",
- "research": {"news": [{"text": "", "sourceTitle": "", "sourceUrl": ""}], "strategy": [{"text": "", "sourceTitle": "", "sourceUrl": ""}], "talent": [{"text": "", "sourceTitle": "", "sourceUrl": ""}],
-   "compensation": {"entrySalary": "", "avgSalary": "", "bonus": "", "benefits": "", "sourceTitle": "", "sourceUrl": ""}}}`;
+ "research": {"news": [{"text": ""}], "strategy": [{"text": ""}], "talent": [{"text": ""}],
+   "compensation": {"entrySalary": "", "avgSalary": "", "bonus": "", "benefits": ""}}}`;
       let analysis = {};
-      try { analysis = await geminiCall(analyzePrompt, { json: true, search: !questions.length }); }
+      try { analysis = await geminiCall(analyzePrompt, { json: true, search: true }); analysis._sources = geminiCall.lastSources || []; }
       catch (e) { if (!questions.length) throw e; throw e; }
       if (!questions.length) {
         questions = (analysis.questions || []).filter(q => q && q.question).map((q, i) => ({
@@ -2837,7 +2838,14 @@ ${JSON.stringify(questions)}
       if (fitNotes.length) job.fitWarning = fitNotes.join(', '); else job.fitWarning = null;
       const nowStr = getNowFullStr();
       job.specializedPrompt = specPrompt;
-      if (analysis.research) job.research = analysis.research;
+      if (analysis.research) {
+        // AI가 적은 출처 주소는 신뢰하지 않고 제거, 웹 검색이 실제로 찾은 출처만 따로 붙임
+        ['news', 'strategy', 'talent'].forEach(k => { analysis.research[k] = (analysis.research[k] || []).map(it => ({ text: it.text || '', sourceTitle: '', sourceUrl: '' })); });
+        if (analysis.research.compensation) { analysis.research.compensation.sourceTitle = ''; analysis.research.compensation.sourceUrl = ''; }
+        const seen = new Set();
+        analysis.research.sources = (analysis._sources || []).filter(x => { const k = x.title || x.url; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+        job.research = analysis.research;
+      }
       job.questions = essays.map((es, idx) => ({
         id: `q-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
         title: es.title || questions[idx]?.title || `${idx + 1}번 문항`,
@@ -2864,6 +2872,20 @@ ${JSON.stringify(questions)}
     function toggleResearchAccordion() {
       isResearchExpanded = !isResearchExpanded;
       renderCenterPanel();
+    }
+
+    // 근거가 되는 실제 출처인지 판별 (홈페이지 첫 화면, 검색 결과, 채용 사이트, 공고 자체는 제외)
+    function isRealSource(url) {
+      try {
+        const u = new URL(String(url || ''));
+        if (!/^https?:$/.test(u.protocol)) return false;
+        if (u.hostname.includes('vertexaisearch.cloud.google.com')) return true; // Gemini 웹 검색 출처
+        if ((u.pathname === '/' || u.pathname === '') && !u.search) return false;
+        if (/(^|\.)(search\.naver\.com|search\.daum\.net|bing\.com)$/.test(u.hostname)) return false;
+        if (/google\.[a-z.]+$/.test(u.hostname) && u.pathname.startsWith('/search')) return false;
+        if (/(^|\.)(incruit\.com|saramin\.co\.kr|jobkorea\.co\.kr|catch\.co\.kr|jasoseol\.com|jaut\.io|wanted\.co\.kr)$/.test(u.hostname)) return false;
+        return true;
+      } catch (e) { return false; }
     }
 
     function renderCenterPanel() {
@@ -2932,11 +2954,11 @@ ${JSON.stringify(questions)}
                     <span class="text-indigo-500 font-bold">•</span>
                     <div>
                       <span>${item.text}</span>
-                      ${item.sourceUrl ? `
-                        <a href="${item.sourceUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition">
-                          🔗 ${item.sourceTitle || '원문 보기'} ↗
+                      ${isRealSource(item.sourceUrl) ? `
+                        <a href="${escapeHtml(item.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition">
+                          🔗 ${escapeHtml(item.sourceTitle || '원문 보기')} ↗
                         </a>
-                      ` : ''}
+                      ` : `<span class="ml-1 text-[10px] text-slate-400" title="이 내용을 뒷받침하는 실제 기사 링크가 없어요. 확인 후 사용하세요.">출처 미확인</span>`}
                     </div>
                   </li>
                 `;
@@ -2945,7 +2967,13 @@ ${JSON.stringify(questions)}
             ${isEditingResearch ? `<button onclick="addResearchItem('${sec.key}')" class="mt-1.5 text-[11px] font-semibold text-indigo-600 hover:underline">+ 항목/출처 추가</button>` : ''}
           </div>
         `;
-      }).join('');
+      }).join('') + ((job.research.sources || []).length ? `
+          <div class="rounded-lg border border-slate-200 bg-white p-3">
+            <h4 class="font-bold text-[11px] text-slate-800 mb-2">🔎 AI가 웹 검색으로 참고한 출처</h4>
+            <div class="flex flex-wrap gap-1.5">
+              ${job.research.sources.map(src => `<a href="${escapeHtml(src.url)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100">🔗 ${escapeHtml(src.title || '출처')} ↗</a>`).join('')}
+            </div>
+          </div>` : '');
 
       const comp = job.research.compensation || {
         entrySalary: '공개된 신입초봉 정보 확인 중 (직접 입력 가능)',
@@ -2989,8 +3017,8 @@ ${JSON.stringify(questions)}
           <div class="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-2">
             <div class="flex items-center justify-between gap-1 flex-wrap">
               <h4 class="font-bold text-[11px] text-amber-900">💰 처우 · 연봉 · 성과급 · 주요 복지</h4>
-              ${comp.sourceUrl ? `
-                <a href="${comp.sourceUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
+              ${isRealSource(comp.sourceUrl) ? `
+                <a href="${escapeHtml(comp.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
                   🔗 ${escapeHtml(comp.sourceTitle || '출처 보기')} ↗
                 </a>
               ` : ''}
