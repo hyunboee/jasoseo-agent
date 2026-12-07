@@ -260,6 +260,7 @@
               </button>
             </div>
           </div>
+          <div id="jd-trim-bar" class="hidden mb-2 text-[10px] text-slate-500 bg-slate-50 border border-slate-200 rounded px-2 py-1 flex items-center justify-between gap-2"></div>
           <p class="text-[10px] text-slate-400 mb-2">💡 마우스로 원하는 문장을 드래그한 뒤 위 색깔 버튼을 누르면 형광펜이 칠해지며 자동 저장됩니다.</p>
           <div id="jd-raw-body"></div>
         </div>
@@ -277,6 +278,7 @@
         <p class="text-xs text-slate-500 leading-relaxed">가운데 화면에서 공고 내용(JD)을 읽어 보세요.<br>마음에 들면 왼쪽 목록에서 체크하고 <b>RUN</b>을 누르거나, 아래 버튼으로 이 공고만 바로 작성할 수 있어요.</p>
         <div class="w-full max-w-md text-left">
           <label class="block text-[11px] font-bold text-slate-600 mb-1">자소서 문항 직접 입력 (선택) <span class="font-normal text-slate-400">— 한 줄에 문항 하나, 글자수는 "(700자)"처럼 적어요. 비워 두면 AI가 공고에서 찾아봐요.</span></label>
+          <div class="flex items-center gap-1.5 mb-1.5 text-[11px] text-slate-600"><span class="font-semibold">기본 글자수</span><input id="manual-default-limit" type="number" min="50" step="50" value="700" class="w-16 border border-slate-200 rounded px-1.5 py-0.5 text-right" /><span>자 (줄에 글자수가 없을 때 적용)</span></div>
           <textarea id="manual-questions" rows="4" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs" placeholder="1. 지원동기와 입사 후 포부를 서술하시오 (700자)&#10;2. 직무 관련 경험을 서술하시오 (800자)"></textarea>
           <button onclick="saveManualQuestions(selectedJobId)" class="mt-1 text-[11px] font-semibold text-indigo-600 hover:underline">문항 저장</button>
         </div>
@@ -308,7 +310,21 @@
         </div>
 
         <!-- 문항 탭 -->
-        <div id="question-tabs" class="flex gap-2 overflow-x-auto pb-1"></div>
+        <div class="flex items-center gap-2">
+          <div id="question-tabs" class="flex gap-2 overflow-x-auto pb-1 min-w-0"></div>
+          <button onclick="toggleAddQuestionForm()" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-dashed border-indigo-300 text-indigo-700 hover:bg-indigo-50 transition">＋ 문항 추가</button>
+        </div>
+        <div id="add-question-form" class="hidden mt-2 p-3 rounded-lg border border-indigo-200 bg-indigo-50/50 space-y-2">
+          <textarea id="aq-text" rows="3" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white" placeholder="자소서 문항을 입력하세요. 예) 지원 동기와 입사 후 포부를 서술하시오."></textarea>
+          <div class="flex items-center gap-2 flex-wrap">
+            <label class="text-[11px] font-semibold text-slate-600">글자수 제한</label>
+            <input id="aq-limit" type="number" value="700" min="100" step="50" class="w-20 border border-slate-200 rounded px-2 py-1 text-xs bg-white" />
+            <span class="text-[11px] text-slate-400">자</span>
+            <div class="flex-1"></div>
+            <button onclick="addQuestionManually(false)" class="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white hover:bg-slate-50">빈 문항만 추가</button>
+            <button onclick="addQuestionManually(true)" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-indigo-600 text-white hover:bg-indigo-700">추가 + AI 초안 작성</button>
+          </div>
+        </div>
       </div>
 
       <!-- 선택된 문항 질문 및 매칭 경험 배지 -->
@@ -318,8 +334,10 @@
             <span class="text-[11px] font-bold text-indigo-600">문항 질문</span>
             <p id="current-question-text" class="text-xs font-bold text-slate-900 mt-0.5 leading-snug"></p>
           </div>
-          <span id="current-char-limit" class="shrink-0 text-[11px] font-bold bg-white border border-slate-200 px-2 py-1 rounded-md text-slate-600">
-            제한: 700자
+          <span class="shrink-0 text-[11px] font-bold bg-white border border-slate-200 px-2 py-1 rounded-md text-slate-600 flex items-center gap-1" title="글자수 제한을 직접 고칠 수 있어요">
+            글자수 제한
+            <input id="current-char-limit" type="number" min="50" step="50" onchange="updateQuestionLimit(this.value)" class="w-16 border border-slate-200 rounded px-1 py-0.5 text-[11px] text-right" />
+            자
           </span>
         </div>
         <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
@@ -1665,7 +1683,7 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
     }
 
     function renderVisualPosterCards(job) {
-      const sections = parseJdSectionsForVisualCard(job.jdRaw);
+      const sections = parseJdSectionsForVisualCard(getJdDisplayText(job).text);
       let summaryLocation = '공고 본문 참고';
       let summaryType = '정규직 (신입/경력)';
 
@@ -2515,10 +2533,10 @@ ${currentDraft}
       el.lastChild.textContent = text;
     }
 
-    function parseManualQuestions(text) {
+    function parseManualQuestions(text, defLimit = 700) {
       return String(text || '').split('\n').map(l => l.trim()).filter(Boolean).map((line, i) => {
         const m = line.match(/(\d{3,4})\s*자/);
-        const limit = m ? Number(m[1]) : 700;
+        const limit = m ? Number(m[1]) : (Number(defLimit) || 700);
         const q = line.replace(/^\s*\d+\s*[.)]\s*/, '').trim();
         return { title: `${i + 1}. ` + (q.length > 18 ? q.slice(0, 18) + '…' : q), question: q, limit };
       });
@@ -2529,6 +2547,7 @@ ${currentDraft}
       const mq = document.getElementById('manual-questions');
       if (!job || !mq) return;
       job.manualQuestions = mq.value;
+      job.manualDefaultLimit = Number(document.getElementById('manual-default-limit')?.value) || 700;
       saveState();
       if (!silent) showToast('문항을 저장했어요.', 'success');
     }
@@ -2611,13 +2630,13 @@ ${currentDraft}
     async function generateEssaysForJob(job, onStep = () => {}) {
       const company = job.company || '';
       const role = job.role || '';
-      const jdRaw = (job.jdRaw || '').slice(0, 14000);
+      const jdRaw = getJdDisplayText(job).text.slice(0, 14000);
       if (jdRaw.length < 30) throw new Error('공고 본문이 비어 있어요.');
       const expJson = JSON.stringify(state.experiences);
 
       // 1단계: 이 공고에서 작성해야 하는 문항 확인 + 공고 특화 지침 + 기업 리포트
       onStep('1/2 공고 분석 · 자소서 문항 확인 중');
-      let questions = parseManualQuestions(job.manualQuestions);
+      let questions = parseManualQuestions(job.manualQuestions, job.manualDefaultLimit);
       const analyzePrompt = `
 당신은 대한민국 채용 전문 컨설턴트입니다. 아래 채용공고를 분석하세요.
 
@@ -2873,10 +2892,18 @@ ${JSON.stringify(questions)}
 
       document.getElementById('btn-edit-jd').textContent = isEditingJd ? '원문 저장' : '원문 수정';
       const jdRawBody = document.getElementById('jd-raw-body');
-      const rawText = job.jdRaw || '수집된 채용공고 원문이 없습니다.';
+      const jdDisp = getJdDisplayText(job);
+      const tb = document.getElementById('jd-trim-bar');
+      if (jdDisp.trimmed || job.showFullJd) {
+        tb.classList.remove('hidden');
+        tb.innerHTML = job.showFullJd
+          ? `<span>수집된 전체 원문을 보는 중 (${jdDisp.full}자)</span><button onclick="toggleFullJd()" class="font-bold text-indigo-600 hover:underline">이 공고 부분만 보기</button>`
+          : `<span>이 공고 부분만 보는 중 (전체 ${jdDisp.full}자 중 ${jdDisp.text.length}자)</span><button onclick="toggleFullJd()" class="font-bold text-indigo-600 hover:underline">전체 원문 보기</button>`;
+      } else tb.classList.add('hidden');
+      const rawText = jdDisp.text || '수집된 채용공고 원문이 없습니다.';
       if (isEditingJd) {
         jdRawBody.innerHTML = `
-          <textarea onchange="updateJdRaw(this.value)" rows="24" class="w-full text-xs leading-relaxed border border-slate-300 rounded-lg p-3 font-sans focus:outline-none focus:border-indigo-500">${rawText}</textarea>
+          <textarea onchange="updateJdRaw(this.value)" rows="24" class="w-full text-xs leading-relaxed border border-slate-300 rounded-lg p-3 font-sans focus:outline-none focus:border-indigo-500">${escapeHtml(job.jdRaw || '')}</textarea>
         `;
       } else {
         const displayHtml = job.jdHighlightedHtml ? job.jdHighlightedHtml : escapeHtml(rawText);
@@ -2932,12 +2959,105 @@ ${JSON.stringify(questions)}
       saveState();
     }
 
+    // ---- 이 공고 부분만 보여주기 (메뉴/다른 공고/푸터 제거) ----
+    function trimJdNoise(raw) {
+      raw = String(raw || '');
+      const lines = raw.split('\n');
+      const startRe = /(모집\s*부문|모집\s*요강|담당\s*업무|주요\s*업무|자격\s*요건|지원\s*자격|근무\s*지|접수\s*기간|\[상세 요강\]|우대\s*사항|전형\s*절차)/;
+      const endRe = /(회사\s*소개|이용\s*약관|개인정보\s*처리방침|고객\s*센터|사이트\s*맵|추천\s*공고|비슷한\s*공고|이\s*공고와|다른\s*공고|관련\s*공고|광고\s*문의|Copyright|ⓒ|All rights reserved)/i;
+      let st = lines.findIndex(l => startRe.test(l));
+      if (st < 0) return { text: raw, trimmed: false };
+      let en = lines.length;
+      for (let i = st + 3; i < lines.length; i++) { if (endRe.test(lines[i]) && lines[i].trim().length < 60) { en = i; break; } }
+      const text = lines.slice(st, en).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (text.length < 80) return { text: raw, trimmed: false };
+      return { text, trimmed: text.length < raw.length - 20 };
+    }
+
+    function getJdDisplayText(job) {
+      const raw = job.jdRaw || '';
+      if (job.jdCleaned || job.showFullJd) return { text: raw, trimmed: false, full: raw.length };
+      const r = trimJdNoise(raw);
+      return { text: r.text, trimmed: r.trimmed, full: raw.length };
+    }
+
+    function toggleFullJd() {
+      const job = getCurrentJob();
+      if (!job) return;
+      job.showFullJd = !job.showFullJd;
+      job.jdHighlightedHtml = null;
+      saveState(); renderCenterPanel();
+    }
+
+    // ---- 문항 직접 추가 ----
+    function toggleAddQuestionForm() {
+      document.getElementById('add-question-form').classList.toggle('hidden');
+    }
+
+    async function addQuestionManually(withDraft) {
+      const job = getCurrentJob();
+      if (!job) { alert('공고를 먼저 선택해 주세요.'); return; }
+      const text = document.getElementById('aq-text').value.trim();
+      const limit = Number(document.getElementById('aq-limit').value) || 700;
+      if (text.length < 5) { alert('문항 내용을 입력해 주세요.'); return; }
+      if (withDraft && (!state.apiKey || state.apiKey.trim().length <= 10)) {
+        alert('AI 초안을 쓰려면 Gemini API 키가 필요해요. [API 연결]에서 입력해 주세요.');
+        if (typeof openApiKeyModal === 'function') openApiKeyModal();
+        return;
+      }
+      const n = (job.questions || []).length + 1;
+      const q = {
+        id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: `${n}. ` + (text.length > 14 ? text.slice(0, 14) + '…' : text),
+        question: text, limit, matchedExp: '전체 경험 참고', lastEvaluation: null,
+        chatHistory: [], versions: [{ v: 1, time: getNowFullStr(), memo: '직접 추가한 문항', text: '' }]
+      };
+      job.questions = job.questions || [];
+      job.questions.push(q);
+      selectedQuestionIdx = job.questions.length - 1;
+      document.getElementById('aq-text').value = '';
+      document.getElementById('add-question-form').classList.add('hidden');
+      saveState(); renderEditor();
+      if (!withDraft) { showToast('문항을 추가했어요. 직접 작성하거나 채팅으로 AI에게 요청하세요.', 'success'); return; }
+      setRunBanner('문항 초안 작성 중...');
+      try {
+        const jd = getJdDisplayText(job).text.slice(0, 14000);
+        const out = await geminiCall(`당신은 자기소개서 작성 전문가입니다. 아래 자료를 모두 반영해 이 문항 하나의 초안을 작성하세요.
+
+[1. 채용공고 원문(JD)]
+${jd}
+
+[2. 공통 작성 지침]
+${state.globalPrompt}
+
+[3. 이 공고 특화 지침]
+${job.specializedPrompt || buildAutoSpecializedPrompt(job.company, job.role, jd)}
+
+[4. 지원자 경험 창고(STAR)]
+${JSON.stringify(state.experiences)}
+
+[문항] ${text}
+[글자수 제한] ${limit}자 (공백 포함 85~95%로 작성)
+경험 창고에 없는 사실은 지어내지 마세요.
+JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완성 초안"}`, { json: true });
+        if (!out.draft) throw new Error('초안이 비어 있어요.');
+        q.versions[0].text = out.draft;
+        q.versions[0].memo = '직접 추가한 문항 + AI 초안 (JD·공통·특화 지침 반영)';
+        q.matchedExp = out.matchedExp || q.matchedExp;
+        if (job.status === '수집됨') job.status = '수정중';
+        saveState(); renderEditor(); renderJobList();
+        showToast('✅ 문항 초안을 작성했어요.', 'success');
+      } catch (err) {
+        alert('초안 작성에 실패했어요. 문항은 추가되어 있어요.\n' + (err.message || err));
+      } finally { setRunBanner(''); }
+    }
+
     function renderEditor() {
       const job = getCurrentJob();
       const overlay = document.getElementById('editor-empty-overlay');
       if (!job || !(job.questions || []).length) {
         if (overlay) overlay.classList.toggle('hidden', !job);
-        if (job) { const mq = document.getElementById('manual-questions'); if (mq && document.activeElement !== mq) mq.value = job.manualQuestions || ''; }
+        if (job) { const mq = document.getElementById('manual-questions'); if (mq && document.activeElement !== mq) mq.value = job.manualQuestions || ''; const dl = document.getElementById('manual-default-limit'); if (dl) dl.value = job.manualDefaultLimit || 700; }
         if (job) {
           document.getElementById('editor-role-badge').textContent = `${job.company} · ${job.role}`;
           document.getElementById('editor-job-status').value = job.status;
@@ -2957,7 +3077,7 @@ ${JSON.stringify(questions)}
 
       const q = getCurrentQuestion();
       document.getElementById('current-question-text').textContent = q.question;
-      document.getElementById('current-char-limit').textContent = `글자수 제한: ${q.limit}자`;
+      document.getElementById('current-char-limit').value = q.limit;
       document.getElementById('matched-exp-badge').textContent = q.matchedExp || '전체 경험 참고';
       document.getElementById('chat-question-label').textContent = `${q.title} 전용 수정 대화`;
 
@@ -2967,6 +3087,14 @@ ${JSON.stringify(questions)}
       updateCharCount();
       updateEvalBadges();
       renderChatMessages();
+    }
+
+    function updateQuestionLimit(v) {
+      const q = getCurrentQuestion();
+      const n = Math.round(Number(v));
+      if (!q || !(n >= 50)) { if (q) document.getElementById('current-char-limit').value = q.limit; return; }
+      q.limit = n; saveState(); updateCharCount();
+      showToast(`글자수 제한을 ${n}자로 바꿨어요. 이후 AI 수정 요청에 반영돼요.`, 'success');
     }
 
     function selectQuestion(idx) {
