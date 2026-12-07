@@ -3320,6 +3320,7 @@ JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완�
       try {
         let updatedEssay = '';
         let aiReply = '';
+        let isAnswerOnly = false;
         const highlightedText = extractHighlightedSnippets(job);
 
         if (state.apiKey && state.apiKey.trim().length > 10) {
@@ -3328,7 +3329,11 @@ JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완�
 
           const prompt = `
 당신은 대한민국 대기업·마케팅·기획 직무 전문 자기소개서 첨삭 에디터입니다.
-사용자의 수정 요청을 반영하여 현재 자소서 본문을 고치고, 반드시 아래 JSON 형식으로만 응답하세요.
+먼저 사용자 메시지의 의도를 구분하세요.
+- 수정 요청(고쳐줘, 바꿔줘, 늘려줘, 줄여줘, 추가해줘, ~로 써줘 등 본문 변경을 원함) → intent "edit": 본문을 고쳐서 updated_essay 에 전체 본문을 담으세요.
+- 질문·상담·확인(이 표현 어때?, 왜 이렇게 썼어?, 이 경험 괜찮아?, 어떻게 하면 좋아? 등 답을 원함) → intent "answer": 본문은 절대 고치지 말고 reply 로 답변만 하세요. updated_essay 는 빈 문자열로 두세요.
+애매하면 본문을 고치지 말고 intent "answer" 로 답하며, 어떻게 고칠지 제안하고 "원하시면 이렇게 수정할게요"라고 물어보세요.
+반드시 아래 JSON 형식으로만 응답하세요.
 
 [기업 및 직무] ${job.company} / ${job.role}
 [채용공고 원문(JD)] ${job.jdRaw}
@@ -3349,8 +3354,9 @@ ${JSON.stringify(q.chatHistory.slice(-6))}
 
 [출력 JSON 형식]
 {
-  "updated_essay": "수정 요청이 완벽히 반영된 전체 자소서 본문 (소제목 포함, 공백 포함 ${q.limit}자 이내 엄수)",
-  "reply": "사용자에게 건네는 친절하고 구체적인 수정 완료 브리핑 (1~3문장)"
+  "intent": "edit 또는 answer",
+  "updated_essay": "intent 가 edit 일 때만: 수정 요청이 완벽히 반영된 전체 자소서 본문 (소제목 포함, 공백 포함 ${q.limit}자 이내 엄수). answer 이면 빈 문자열",
+  "reply": "edit 이면 수정 완료 브리핑(1~3문장), answer 이면 질문에 대한 답변"
 }
 `;
           const response = await fetch(apiUrl, {
@@ -3370,10 +3376,11 @@ ${JSON.stringify(q.chatHistory.slice(-6))}
           const data = await response.json();
           const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
           const parsed = JSON.parse(rawJson);
-          updatedEssay = parsed.updated_essay || currentDraft;
+          isAnswerOnly = parsed.intent === 'answer' || !(parsed.updated_essay || '').trim();
+          updatedEssay = isAnswerOnly ? currentDraft : parsed.updated_essay;
           aiReply = parsed.reply || '요청하신 방향을 반영하여 왼쪽 자소서 본문을 수정했습니다!';
           // AI가 말한 글자수는 믿지 않고 실제 글자수를 세어 확인/보정
-          {
+          if (!isAnswerOnly) {
             const asked = userInstruction.match(/(\d{3,4})\s*자/);
             const lengthRelated = /글자|분량|자\s*수|맞춰|늘려|줄여|채워|짧|길/.test(userInstruction);
             let override = null;
@@ -3401,28 +3408,32 @@ ${JSON.stringify(q.chatHistory.slice(-6))}
           aiReply = demoResult.reply;
         }
 
-        document.getElementById('essay-textarea').value = updatedEssay;
-        updateCharCount();
+        if (isAnswerOnly) {
+          q.chatHistory.push({ role: 'ai', text: aiReply, time: getNowTime() });
+        } else {
+          document.getElementById('essay-textarea').value = updatedEssay;
+          updateCharCount();
 
-        const nextV = q.versions.length + 1;
-        q.versions.push({
-          v: nextV,
-          time: getNowFullStr(),
-          memo: `💬 AI 챗 수정: ${userInstruction.slice(0, 22)}${userInstruction.length > 22 ? '...' : ''}`,
-          text: updatedEssay
-        });
+          const nextV = q.versions.length + 1;
+          q.versions.push({
+            v: nextV,
+            time: getNowFullStr(),
+            memo: `💬 AI 챗 수정: ${userInstruction.slice(0, 22)}${userInstruction.length > 22 ? '...' : ''}`,
+            text: updatedEssay
+          });
 
-        if (job.status === '작성전') job.status = '수정중';
+          if (job.status === '작성전') job.status = '수정중';
 
-        q.chatHistory.push({
-          role: 'ai',
-          text: `${aiReply}\n\n✅ 왼쪽 본문에 반영되었으며, [v${nextV}] 버전으로 자동 기록되었습니다.`,
-          time: getNowTime()
-        });
+          q.chatHistory.push({
+            role: 'ai',
+            text: `${aiReply}\n\n✅ 왼쪽 본문에 반영되었으며, [v${nextV}] 버전으로 자동 기록되었습니다.`,
+            time: getNowTime()
+          });
 
-        const badge = document.getElementById('live-edit-badge');
-        badge.classList.remove('hidden');
-        setTimeout(() => badge.classList.add('hidden'), 3500);
+          const badge = document.getElementById('live-edit-badge');
+          badge.classList.remove('hidden');
+          setTimeout(() => badge.classList.add('hidden'), 3500);
+        }
 
       } catch (err) {
         q.chatHistory.push({
