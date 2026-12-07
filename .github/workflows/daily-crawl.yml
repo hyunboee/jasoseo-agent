@@ -31,6 +31,8 @@ jobs:
         run: python crawl_once.py
         env:
           BROWSER_HEADLESS: "1"
+          # 사람인은 GitHub 서버 IP 접속을 막아 제외 (잡코리아·인크루트만 수집)
+          CRAWL_SITES: "jobkorea,incruit"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           # 서버 전용 비밀 키(service_role / secret key)를 넣으세요. 화면용 publishable 키는 RLS 때문에 쓰기가 막힙니다.
