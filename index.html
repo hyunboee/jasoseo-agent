@@ -2978,7 +2978,7 @@ ${JSON.stringify(questions)}
         tb.classList.remove('hidden');
         tb.innerHTML = job.showFullJd
           ? `<span>수집된 전체 원문을 보는 중 (${jdDisp.full}자)</span><button onclick="toggleFullJd()" class="font-bold text-indigo-600 hover:underline">이 공고 부분만 보기</button>`
-          : `<span>이 공고 부분만 보는 중 (전체 ${jdDisp.full}자 중 ${jdDisp.text.length}자)</span><button onclick="toggleFullJd()" class="font-bold text-indigo-600 hover:underline">전체 원문 보기</button>`;
+          : `<span>이 공고 내용만 보는 중 (전체 ${jdDisp.full}자 중 ${jdDisp.text.length}자) · 특화지침·자소서 작성 때 AI도 이 부분만 읽어요</span><button onclick="toggleFullJd()" class="font-bold text-indigo-600 hover:underline">전체 원문 보기</button>`;
       } else tb.classList.add('hidden');
       const rawText = jdDisp.text || '수집된 채용공고 원문이 없습니다.';
       if (isEditingJd) {
@@ -3042,10 +3042,35 @@ ${JSON.stringify(questions)}
     // ---- 이 공고 부분만 보여주기 (메뉴/다른 공고/푸터 제거) ----
     function trimJdNoise(raw) {
       raw = String(raw || '');
+      // 1) 인크루트형: 요약 + 근무환경/접수 정보 + [상세 요강] 만 남기고 나머지(합격 분석 안내, 문의 양식, 게시중단 안내 등) 제거
+      const di = raw.indexOf('[상세 요강]');
+      if (di > 0) {
+        const head = raw.slice(0, di).split('\n').map(l => l.trim());
+        const cutAt = head.findIndex(l => /^(최저임금계산에 대한 알림|Navi 합격 가능성 분석)/.test(l));
+        const summary = (cutAt > 0 ? head.slice(0, cutAt) : [])
+          .filter(l => l && !/^(D-\d+|D-Day|바로지원|\+)$/.test(l));
+        const envStart = head.findIndex(l => l === '근무환경');
+        let env = [];
+        if (envStart >= 0) {
+          let envEnd = head.findIndex((l, i) => i > envStart && /^(바로지원|채용관련 문의하기)$/.test(l));
+          if (envEnd < 0) envEnd = head.length;
+          env = head.slice(envStart, envEnd).filter(l => l && !/^남은 기간/.test(l) && !/^\d+일\s*\d+:\d+:\d+$/.test(l));
+        }
+        let detail = raw.slice(di + '[상세 요강]'.length).split('\n').map(l => l.replace(/\s+$/, ''));
+        while (detail.length && /^\s*\d*\s*$/.test(detail[detail.length - 1])) detail.pop();
+        while (detail.length && !detail[0].trim()) detail.shift();
+        const parts = [];
+        if (summary.length) parts.push('[공고 요약]\n' + summary.join('\n'));
+        if (env.length) parts.push('[근무환경·접수]\n' + env.join('\n'));
+        parts.push('[상세 요강]\n' + detail.join('\n'));
+        const text = parts.join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+        if (text.length >= 80) return { text, trimmed: text.length < raw.length - 20 };
+      }
+      // 2) 일반: 모집 항목이 시작되는 줄부터, 푸터 앞까지
       const lines = raw.split('\n');
-      const startRe = /(모집\s*부문|모집\s*요강|담당\s*업무|주요\s*업무|자격\s*요건|지원\s*자격|근무\s*지|접수\s*기간|\[상세 요강\]|우대\s*사항|전형\s*절차)/;
+      const startRe = /(모집\s*부문|모집\s*요강|담당\s*업무|주요\s*업무|자격\s*요건|지원\s*자격|접수\s*기간|우대\s*사항|전형\s*절차)/;
       const endRe = /(회사\s*소개|이용\s*약관|개인정보\s*처리방침|고객\s*센터|사이트\s*맵|추천\s*공고|비슷한\s*공고|이\s*공고와|다른\s*공고|관련\s*공고|광고\s*문의|Copyright|ⓒ|All rights reserved)/i;
-      let st = lines.findIndex(l => startRe.test(l));
+      const st = lines.findIndex(l => startRe.test(l));
       if (st < 0) return { text: raw, trimmed: false };
       let en = lines.length;
       for (let i = st + 3; i < lines.length; i++) { if (endRe.test(lines[i]) && lines[i].trim().length < 60) { en = i; break; } }
