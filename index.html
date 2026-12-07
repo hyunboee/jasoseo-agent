@@ -162,7 +162,8 @@
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
               <span class="text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">채용공고 JD</span>
-              <a id="jd-origin-url" href="#" target="_blank" class="text-[11px] font-semibold text-indigo-600 hover:underline">원본 사이트 ↗</a>
+              <a id="jd-origin-url" href="#" target="_blank" rel="noopener" class="text-[11px] font-semibold text-indigo-600 hover:underline">원본 사이트 ↗</a>
+              <a id="jd-origin-url-alt" href="#" target="_blank" rel="noopener" class="hidden text-[11px] font-semibold text-slate-500 hover:text-indigo-600 hover:underline" title="원본 사이트가 열리지 않을 때(522 오류 등) 모바일 주소로 열어요">모바일로 열기 ↗</a>
             </div>
             <h2 id="center-company-title" class="font-bold text-sm text-slate-900 mt-1 truncate">기업명 · 직무명</h2>
           </div>
@@ -2870,7 +2871,14 @@ ${JSON.stringify(questions)}
       if (!job) return;
 
       document.getElementById('center-company-title').textContent = `${job.company} · ${job.role}`;
-      document.getElementById('jd-origin-url').href = job.url;
+      const originA = document.getElementById('jd-origin-url');
+      const altA = document.getElementById('jd-origin-url-alt');
+      originA.classList.toggle('hidden', !job.url);
+      if (job.url) originA.href = job.url;
+      // 인크루트 PC 주소(job.incruit.com)가 접속 오류(522)일 때를 위한 모바일 주소 대체 링크
+      const mobile = (job.url || '').replace(/^https?:\/\/job\.incruit\.com\//, 'https://m.incruit.com/');
+      altA.classList.toggle('hidden', !(job.url && mobile !== job.url));
+      if (mobile !== job.url) altA.href = mobile;
 
       document.getElementById('jd-clean-badge').classList.toggle('hidden', !job.jdCleaned);
       document.getElementById('btn-restore-jd').classList.toggle('hidden', !job.jdRawOriginal);
