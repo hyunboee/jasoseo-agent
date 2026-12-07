@@ -140,6 +140,11 @@
           <option value="수정중">수정중</option>
           <option value="제출완료">제출완료</option>
         </select>
+        <select id="job-sort" onchange="setJobSort(this.value)" class="w-full mt-1.5 text-xs border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50 focus:outline-none focus:border-indigo-500" title="목록 정렬">
+          <option value="deadline">⏰ 마감일 임박순</option>
+          <option value="recent">🆕 최근 등록순</option>
+          <option value="default">기본 순서</option>
+        </select>
       </div>
       <div class="px-3 pt-2 pb-2 border-b border-slate-100 space-y-1.5">
         <input id="job-search" oninput="renderJobList()" placeholder="회사·직무 검색" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500">
@@ -1370,6 +1375,7 @@
 
       const newId = 'job-' + Date.now();
       state.jobs.unshift({
+        createdAt: new Date().toISOString(),
         id: newId,
         company,
         role,
@@ -2505,13 +2511,35 @@ ${currentDraft}
     function visibleJobs() {
       const filter = document.getElementById('status-filter').value;
       const kw = (document.getElementById('job-search')?.value || '').trim().toLowerCase();
-      return state.jobs.filter(j =>
+      const list = state.jobs.filter(j =>
         (filter === 'ALL' || j.status === filter) &&
         (!kw || (j.company + ' ' + j.role).toLowerCase().includes(kw)));
+      const mode = state.jobSort || 'deadline';
+      if (mode === 'default') return list;
+      const today = new Date().toISOString().slice(0, 10);
+      const ts = (j) => { const t = Date.parse(j.createdAt || ''); return isNaN(t) ? 0 : t; };
+      return [...list].sort((a, b) => {
+        if (mode === 'recent') return ts(b) - ts(a);
+        // 마감일 임박순: 오늘 이후 마감을 가까운 순으로, 그다음 마감 지난 공고, 마감일 없는 공고는 맨 뒤
+        const rank = (j) => !j.deadline ? 2 : (j.deadline >= today ? 0 : 1);
+        const ra = rank(a), rb = rank(b);
+        if (ra !== rb) return ra - rb;
+        if (ra === 0) return a.deadline.localeCompare(b.deadline);
+        if (ra === 1) return b.deadline.localeCompare(a.deadline);
+        return ts(b) - ts(a);
+      });
+    }
+
+    function setJobSort(v) {
+      state.jobSort = v;
+      saveState();
+      renderJobList();
     }
 
     function renderJobList() {
       const listEl = document.getElementById('job-list');
+      const sortEl = document.getElementById('job-sort');
+      if (sortEl && sortEl.value !== (state.jobSort || 'deadline')) sortEl.value = state.jobSort || 'deadline';
       const filtered = visibleJobs();
       const validIds = new Set(state.jobs.map(j => String(j.id)));
       runSelected.forEach(id => { if (!validIds.has(id)) runSelected.delete(id); });
@@ -3884,6 +3912,7 @@ ${JSON.stringify(q.chatHistory.slice(-6))}
       const finalizeAdd = (imageDataUrl) => {
         const newId = 'job-' + Date.now();
         state.jobs.unshift({
+          createdAt: new Date().toISOString(),
           id: newId,
           company,
           role,
@@ -4085,6 +4114,7 @@ ${JSON.stringify(q.chatHistory.slice(-6))}
 
           state.jobs = jobsRes.data.map(j => ({
             id: j.id,
+            createdAt: j.created_at || '',
             company: j.company || '',
             role: j.role || '',
             deadline: j.deadline || '',
