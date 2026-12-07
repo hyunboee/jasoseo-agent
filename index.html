@@ -330,9 +330,14 @@
       <!-- 선택된 문항 질문 및 매칭 경험 배지 -->
       <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 shrink-0 select-text">
         <div class="flex items-start justify-between gap-4">
-          <div>
-            <span class="text-[11px] font-bold text-indigo-600">문항 질문</span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-bold text-indigo-600">문항 질문</span>
+              <button onclick="toggleEditQuestion()" id="btn-edit-question" class="text-[10px] font-semibold text-slate-500 hover:text-indigo-600 underline">수정</button>
+              <button onclick="deleteCurrentQuestion()" class="text-[10px] font-semibold text-rose-500 hover:text-rose-700 underline">삭제</button>
+            </div>
             <p id="current-question-text" class="text-xs font-bold text-slate-900 mt-0.5 leading-snug"></p>
+            <textarea id="edit-question-textarea" rows="3" class="hidden w-full mt-1 border border-indigo-300 rounded-lg px-2 py-1.5 text-xs bg-white"></textarea>
           </div>
           <span class="shrink-0 text-[11px] font-bold bg-white border border-slate-200 px-2 py-1 rounded-md text-slate-600 flex items-center gap-1" title="글자수 제한을 직접 고칠 수 있어요">
             글자수 제한
@@ -3076,6 +3081,10 @@ JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완�
       `).join('');
 
       const q = getCurrentQuestion();
+      isEditingQuestion = false;
+      document.getElementById('edit-question-textarea').classList.add('hidden');
+      document.getElementById('current-question-text').classList.remove('hidden');
+      document.getElementById('btn-edit-question').textContent = '수정';
       document.getElementById('current-question-text').textContent = q.question;
       document.getElementById('current-char-limit').value = q.limit;
       document.getElementById('matched-exp-badge').textContent = q.matchedExp || '전체 경험 참고';
@@ -3095,6 +3104,43 @@ JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완�
       if (!q || !(n >= 50)) { if (q) document.getElementById('current-char-limit').value = q.limit; return; }
       q.limit = n; saveState(); updateCharCount();
       showToast(`글자수 제한을 ${n}자로 바꿨어요. 이후 AI 수정 요청에 반영돼요.`, 'success');
+    }
+
+    let isEditingQuestion = false;
+    function toggleEditQuestion() {
+      const q = getCurrentQuestion();
+      if (!q) return;
+      const ta = document.getElementById('edit-question-textarea');
+      if (!isEditingQuestion) {
+        isEditingQuestion = true;
+        ta.value = q.question;
+        ta.classList.remove('hidden');
+        document.getElementById('current-question-text').classList.add('hidden');
+        document.getElementById('btn-edit-question').textContent = '저장';
+        ta.focus();
+      } else {
+        const v = ta.value.trim();
+        if (v.length < 3) { alert('문항 내용을 입력해 주세요.'); return; }
+        q.question = v;
+        const idx = (getCurrentJob().questions || []).indexOf(q) + 1;
+        q.title = `${idx}. ` + (v.length > 14 ? v.slice(0, 14) + '…' : v);
+        isEditingQuestion = false;
+        saveState(); renderEditor();
+        showToast('문항을 수정했어요. 이후 AI 수정 요청에 반영돼요.', 'success');
+      }
+    }
+
+    function deleteCurrentQuestion() {
+      const job = getCurrentJob(); const q = getCurrentQuestion();
+      if (!job || !q) return;
+      const hasText = (q.versions || []).some(v => (v.text || '').trim());
+      if (!confirm(`"${q.title}" 문항을 삭제할까요?` + (hasText ? '\n작성된 초안과 수정 이력도 함께 삭제되고 되돌릴 수 없어요.' : ''))) return;
+      job.questions = job.questions.filter(x => x !== q);
+      job.questions.forEach((x, i) => { x.title = x.title.replace(/^\d+\.\s*/, `${i + 1}. `); });
+      selectedQuestionIdx = Math.max(0, Math.min(selectedQuestionIdx, job.questions.length - 1));
+      isEditingQuestion = false;
+      saveState(); renderEditor(); renderJobList();
+      showToast('문항을 삭제했어요.');
     }
 
     function selectQuestion(idx) {
