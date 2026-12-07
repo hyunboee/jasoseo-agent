@@ -2593,9 +2593,9 @@ ${currentDraft}
     }
     function limitRangeText() { const r = getLimitRange(); return `${r.lo}~${r.hi}%`; }
 
-    async function fitToLimit(text, limit, onStep = () => {}) {
+    async function fitToLimit(text, limit, onStep = () => {}, override = null) {
       const { lo, hi } = getLimitRange();
-      const min = Math.ceil(limit * lo / 100), max = Math.floor(limit * hi / 100);
+      const min = override ? override.min : Math.ceil(limit * lo / 100), max = override ? override.max : Math.floor(limit * hi / 100);
       const target = Math.round((min + max) / 2);
       let cur = String(text || '');
       let best = cur;
@@ -3372,10 +3372,27 @@ ${JSON.stringify(q.chatHistory.slice(-6))}
           const parsed = JSON.parse(rawJson);
           updatedEssay = parsed.updated_essay || currentDraft;
           aiReply = parsed.reply || '요청하신 방향을 반영하여 왼쪽 자소서 본문을 수정했습니다!';
-          if (updatedEssay.length > q.limit) {
-            const fr = await fitToLimit(updatedEssay, q.limit);
-            updatedEssay = fr.text;
-            aiReply += fr.ok ? ` (글자수 ${fr.len}자로 제한 ${q.limit}자에 맞게 자동 보정했어요)` : ` (⚠️ 아직 ${fr.len}자로 제한 ${q.limit}자를 넘어요. 한 번 더 줄여 달라고 요청해 주세요)`;
+          // AI가 말한 글자수는 믿지 않고 실제 글자수를 세어 확인/보정
+          {
+            const asked = userInstruction.match(/(\d{3,4})\s*자/);
+            const lengthRelated = /글자|분량|자\s*수|맞춰|늘려|줄여|채워|짧|길/.test(userInstruction);
+            let override = null;
+            if (asked && Number(asked[1]) <= q.limit && Number(asked[1]) !== q.limit) {
+              const n = Number(asked[1]);
+              override = { min: Math.ceil(n * 0.98), max: Math.min(q.limit, Math.floor(n * 1.02)) };
+            }
+            const r0 = getLimitRange();
+            const lo = override ? override.min : Math.ceil(q.limit * r0.lo / 100);
+            const hi = override ? override.max : Math.floor(q.limit * r0.hi / 100);
+            const before = updatedEssay.length;
+            if (updatedEssay.length > q.limit || (lengthRelated && (updatedEssay.length < lo || updatedEssay.length > hi))) {
+              const fr = await fitToLimit(updatedEssay, q.limit, (m) => setRunBanner(m), override);
+              setRunBanner('');
+              updatedEssay = fr.text;
+              aiReply = `실제 글자수를 세어 보니 ${before}자여서 ${fr.len}자로 보정했어요 (공백 포함, 제한 ${q.limit}자).` + (fr.ok ? '' : ' ⚠️ 아직 제한을 넘어요. 한 번 더 줄여 달라고 요청해 주세요.');
+            } else {
+              aiReply += ` (실제 글자수: ${updatedEssay.length}자 / 제한 ${q.limit}자)`;
+            }
           }
         } else {
           await new Promise(r => setTimeout(r, 600));
