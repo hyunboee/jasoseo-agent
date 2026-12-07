@@ -2874,11 +2874,14 @@ ${JSON.stringify(questions)}
       const originA = document.getElementById('jd-origin-url');
       const altA = document.getElementById('jd-origin-url-alt');
       originA.classList.toggle('hidden', !job.url);
-      if (job.url) originA.href = job.url;
-      // 인크루트 PC 주소(job.incruit.com)가 접속 오류(522)일 때를 위한 모바일 주소 대체 링크
+      // 인크루트 PC 주소(job.incruit.com)가 접속 오류/시간초과일 때가 있어 기본 링크를 모바일 주소로 열고, PC 주소는 보조 링크로 둠
       const mobile = (job.url || '').replace(/^https?:\/\/job\.incruit\.com\//, 'https://m.incruit.com/');
-      altA.classList.toggle('hidden', !(job.url && mobile !== job.url));
-      if (mobile !== job.url) altA.href = mobile;
+      const isIncruit = !!job.url && mobile !== job.url;
+      if (job.url) originA.href = isIncruit ? mobile : job.url;
+      altA.classList.toggle('hidden', !isIncruit);
+      altA.textContent = 'PC 주소로 열기 ↗';
+      altA.title = '기본 링크(모바일 주소)와 같은 공고의 PC 주소예요. 접속 시간초과가 나면 쓰지 마세요.';
+      if (isIncruit) altA.href = job.url;
 
       document.getElementById('jd-clean-badge').classList.toggle('hidden', !job.jdCleaned);
       document.getElementById('btn-restore-jd').classList.toggle('hidden', !job.jdRawOriginal);
