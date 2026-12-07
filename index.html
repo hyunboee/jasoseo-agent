@@ -2593,32 +2593,60 @@ ${currentDraft}
     }
     function limitRangeText() { const r = getLimitRange(); return `${r.lo}~${r.hi}%`; }
 
+    function trimToSentence(text, max, min) {
+      if (text.length <= max) return text;
+      const cut = text.slice(0, max);
+      const m = [...cut.matchAll(/[.!?。]\s|[.!?。]$|다\.|요\./g)];
+      for (let i = m.length - 1; i >= 0; i--) {
+        const end = m[i].index + m[i][0].trimEnd().length;
+        if (end >= min) return text.slice(0, end).trimEnd();
+      }
+      return cut.trimEnd();
+    }
+
     async function fitToLimit(text, limit, onStep = () => {}, override = null) {
       const { lo, hi } = getLimitRange();
       const min = override ? override.min : Math.ceil(limit * lo / 100), max = override ? override.max : Math.floor(limit * hi / 100);
       const target = Math.round((min + max) / 2);
-      let cur = String(text || '');
-      let best = cur;
-      const score = (t) => (t.length > limit ? 1e6 + t.length : (t.length >= min && t.length <= max ? 0 : Math.min(Math.abs(t.length - min), Math.abs(t.length - max))));
-      for (let i = 0; i < 4; i++) {
-        if (cur.length >= min && cur.length <= max) { best = cur; break; }
-        if (score(cur) < score(best)) best = cur;
-        onStep(`글자수 맞추는 중 (${cur.length}자 → 목표 ${min}~${max}자, ${i + 1}/4)`);
-        const need = cur.length > max ? `${cur.length - target}자 줄여야 합니다. 덜 중요한 문장을 삭제하거나 압축하세요.` : `${target - cur.length}자 늘려야 합니다. 이미 쓴 경험의 구체적 근거·수치·행동을 보강하세요(새로운 사실 창작 금지).`;
+      let cur = String(text || '').trim();
+      const inRange = (t) => t.length >= min && t.length <= max;
+      for (let i = 0; i < 5 && !inRange(cur); i++) {
+        onStep(`글자수 맞추는 중 (${cur.length}자 → 목표 ${min}~${max}자, ${i + 1}/5)`);
         try {
-          const out = await geminiCall(`아래 자기소개서를 공백·줄바꿈 포함 글자수 ${min}~${max}자(목표 ${target}자)로 고쳐 주세요.
-현재 ${cur.length}자이며 ${need}
-규칙: 소제목과 핵심 메시지·경험 사실은 유지하고, 없는 사실을 지어내지 마세요. 글자수 제한 ${limit}자를 절대 넘지 마세요.
+          if (cur.length > max) {
+            const out = await geminiCall(`아래 자기소개서를 공백·줄바꿈 포함 ${min}~${max}자(목표 ${target}자)로 줄여 주세요.
+현재 ${cur.length}자이며 약 ${cur.length - target}자를 줄여야 합니다. 덜 중요한 문장을 삭제하거나 압축하세요.
+소제목과 핵심 메시지·경험 사실은 유지하고 없는 사실을 지어내지 마세요.
 JSON 만 출력: {"essay": "고친 전체 본문"}
 
 [본문]
 ${cur}`, { json: true });
-          if (out.essay && out.essay.trim()) cur = out.essay.trim();
+            if (out.essay && out.essay.trim()) cur = out.essay.trim();
+          } else if (i < 2) {
+            const out = await geminiCall(`아래 자기소개서를 공백·줄바꿈 포함 ${min}~${max}자(목표 ${target}자)로 늘려서 다시 써 주세요.
+현재 ${cur.length}자이며 약 ${target - cur.length}자를 늘려야 합니다. 이미 쓴 경험의 구체적 행동·수치·배운 점을 보강하세요(새로운 사실 창작 금지).
+소제목과 기존 내용은 유지하세요.
+JSON 만 출력: {"essay": "고친 전체 본문"}
+
+[본문]
+${cur}`, { json: true });
+            if (out.essay && out.essay.trim()) cur = out.essay.trim();
+          } else {
+            // 계속 모자라면 추가할 문단만 따로 받아 본문 끝에 붙인다
+            const gap = target - cur.length;
+            const out = await geminiCall(`아래 자기소개서 끝에 이어 붙일 문단을 공백 포함 약 ${gap}자(${Math.max(40, gap - 30)}~${gap + 30}자)로 써 주세요.
+앞 내용을 반복하지 말고, 입사 후 이 경험을 어떻게 활용할지 등 구체적 행동을 담으세요. 새로운 사실 창작 금지.
+JSON 만 출력: {"addition": "이어 붙일 문단"}
+
+[본문]
+${cur}`, { json: true });
+            if (out.addition && out.addition.trim()) cur = cur + '\n\n' + out.addition.trim();
+          }
         } catch (e) { break; }
-        if (score(cur) < score(best)) best = cur;
       }
-      if (cur.length >= min && cur.length <= max) best = cur;
-      return { text: best, len: best.length, ok: best.length <= limit, inRange: best.length >= min && best.length <= max, min, max };
+      // 마지막 안전장치: 넘치면 문장 단위로 잘라 범위 안으로
+      if (cur.length > max) cur = trimToSentence(cur, max, min);
+      return { text: cur, len: cur.length, ok: cur.length <= limit, inRange: inRange(cur), min, max };
     }
 
     async function runJobsByIds(ids) {
@@ -3396,7 +3424,7 @@ ${JSON.stringify(q.chatHistory.slice(-6))}
               const fr = await fitToLimit(updatedEssay, q.limit, (m) => setRunBanner(m), override);
               setRunBanner('');
               updatedEssay = fr.text;
-              aiReply = `실제 글자수를 세어 보니 ${before}자여서 ${fr.len}자로 보정했어요 (공백 포함, 제한 ${q.limit}자).` + (fr.ok ? '' : ' ⚠️ 아직 제한을 넘어요. 한 번 더 줄여 달라고 요청해 주세요.');
+              aiReply = `실제 글자수를 세어 보니 ${before}자여서 ${fr.len}자로 보정했어요 (공백 포함, 제한 ${q.limit}자).` + (!fr.ok ? ' ⚠️ 아직 제한을 넘어요. 한 번 더 줄여 달라고 요청해 주세요.' : (!fr.inRange ? ` ⚠️ 목표 ${fr.min}~${fr.max}자에는 못 미쳤어요. 같은 요청을 한 번 더 보내면 이어서 맞춰요.` : ''));
             } else {
               aiReply += ` (실제 글자수: ${updatedEssay.length}자 / 제한 ${q.limit}자)`;
             }
