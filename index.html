@@ -182,7 +182,8 @@
             📷 JD 이미지 올리기
             <input type="file" accept="image/*" onchange="handleJdImageUpload(event)" class="hidden" />
           </label>
-          <button onclick="analyzeJdOriginal()" id="btn-analyze-jd" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition">🔍 원문 분석 (AI 정리)</button>
+          <button onclick="pasteJdImageFromClipboard()" class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 transition" title="복사해 둔 캡처를 바로 붙여넣어요 (Ctrl+V도 가능)">📋 복사한 이미지 붙여넣기</button>
+                    <button onclick="analyzeJdOriginal()" id="btn-analyze-jd" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition">🔍 원문 분석 (AI 정리)</button>
           <button onclick="restoreJdOriginal()" id="btn-restore-jd" class="hidden px-2 py-1 rounded-md text-[11px] font-semibold text-slate-500 border border-slate-200 hover:bg-slate-50">↩ 수집 원본 복원</button>
           <span id="jd-clean-badge" class="hidden text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">✓ 이 공고만 정리됨</span>
         </div>
@@ -1568,11 +1569,32 @@
     }
 
     document.addEventListener('paste', (e) => {
+      const items = [...(e.clipboardData?.items || [])];
+      const img = items.find(i => i.type.startsWith('image/'));
+      if (!img) return;
+      const hasText = items.some(i => i.type === 'text/plain');
       const tag = (e.target.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea') return;
-      const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
-      if (item && getCurrentJob && getCurrentJob()) { e.preventDefault(); setJdImageFromFile(item.getAsFile()); }
+      // 글자 입력칸에 글자를 붙여넣는 경우는 건드리지 않음 (이미지만 있을 때만 가로챔)
+      if ((tag === 'input' || tag === 'textarea') && hasText) return;
+      if (!getCurrentJob()) { showToast('먼저 왼쪽 목록에서 공고를 선택해 주세요.', 'error'); return; }
+      e.preventDefault();
+      setJdImageFromFile(img.getAsFile());
     });
+
+    async function pasteJdImageFromClipboard() {
+      if (!getCurrentJob()) { alert('먼저 왼쪽 목록에서 공고를 선택해 주세요.'); return; }
+      try {
+        if (!navigator.clipboard?.read) throw new Error('unsupported');
+        const clips = await navigator.clipboard.read();
+        for (const c of clips) {
+          const t = c.types.find(x => x.startsWith('image/'));
+          if (t) { const blob = await c.getType(t); await setJdImageFromFile(new File([blob], 'paste.png', { type: t })); return; }
+        }
+        alert('클립보드에 이미지가 없어요. 공고 화면을 캡처(Win+Shift+S)해서 복사한 뒤 다시 눌러 주세요.');
+      } catch (err) {
+        alert('브라우저가 클립보드 읽기를 막았어요. 화면 아무 곳이나 클릭한 뒤 Ctrl+V를 눌러 붙여넣어 주세요.');
+      }
+    }
 
     async function analyzeJdOriginal() {
       const job = getCurrentJob();
