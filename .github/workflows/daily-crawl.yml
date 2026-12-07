@@ -1,0 +1,44 @@
+name: daily-crawl
+
+on:
+  schedule:
+    # 매일 09:00 KST (= 00:00 UTC). 시각을 바꾸려면 UTC 기준으로 수정하세요.
+    - cron: "0 0 * * *"
+  workflow_dispatch: {}   # Actions 탭에서 [Run workflow] 로 수동 실행 (처음 테스트용)
+
+concurrency:
+  group: daily-crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run crawler
+        run: python crawl_once.py
+        env:
+          BROWSER_HEADLESS: "1"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          # 서버 전용 비밀 키(service_role / secret key)를 넣으세요. 화면용 publishable 키는 RLS 때문에 쓰기가 막힙니다.
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # 아래는 선택 (Settings > Secrets and variables > Actions > Variables). 비어 있으면 기본값 사용
+          TARGET_ROLES: ${{ vars.TARGET_ROLES }}
+          EXCLUDE_KEYWORDS: ${{ vars.EXCLUDE_KEYWORDS }}
+          DAILY_MAX_JOBS: ${{ vars.DAILY_MAX_JOBS }}
+          CRAWL_MAX_DETAIL: ${{ vars.CRAWL_MAX_DETAIL }}
