@@ -4358,7 +4358,10 @@ ${JSON.stringify(q.chatHistory.slice(-6))}
               <span class="text-xs font-bold text-slate-800">${escapeHtml(s.label || '')}</span>
               <span class="text-[10px] text-slate-400">${s.pages || 1}페이지 · ${escapeHtml(lastRun)}</span>
             </div>
-            <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.url)}" class="block text-[11px] font-mono text-slate-500 truncate hover:text-indigo-600">${escapeHtml(s.url)}</a>
+            <div class="flex items-center gap-2">
+              <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.url)}" class="block min-w-0 flex-1 text-[11px] font-mono text-slate-500 truncate hover:text-indigo-600">${escapeHtml(s.url)}</a>
+              ${/^https?:\/\/job\.incruit\.com\//.test(s.url) ? `<a href="${escapeHtml(s.url.replace(/^https?:\/\/job\.incruit\.com\//, 'https://m.incruit.com/'))}" target="_blank" rel="noopener noreferrer" title="PC 주소가 접속 시간초과(522)일 때 모바일 주소로 열어요. 수집은 이 주소와 상관없이 정상 동작해요." class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50">📱 모바일로 열기</a>` : ''}
+            </div>
           </div>
           <button onclick="deleteCrawlSource('${escapeHtml(s.id)}')" class="text-xs text-rose-600 hover:bg-rose-50 rounded px-2 py-1 shrink-0">삭제</button>
         </div>`;
