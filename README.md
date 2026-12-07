@@ -16,7 +16,8 @@
 3. 웹 화면에서 로그인하면 공고 목록·자소서 초안을 확인하고 수정
 
 ## 설정
-- GitHub Secrets: `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_KEY`(**서버용 service_role 키**), `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`
+- GitHub Secrets: `SUPABASE_URL`, `SUPABASE_KEY`(**서버용 service_role 키**), (선택) `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`
+  - Gemini 키는 Secrets에 넣을 필요가 없습니다. 자소서 작성(RUN)은 웹 화면에 입력한 본인 키로 브라우저에서 실행됩니다. (`CRAWL_MODE=full` 로 서버 분석을 쓸 때만 `GEMINI_API_KEY` 필요)
 - `config.js` 의 `supabaseKey` 는 브라우저용 **publishable 키** (공개돼도 됨. 데이터는 로그인 + RLS 로 보호)
 - Settings → Pages → Source: **GitHub Actions**
 - Gemini 키(화면에서 자소서 작성용)는 각자 화면의 설정에서 입력하며 브라우저에만 저장됩니다.
