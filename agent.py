@@ -1205,6 +1205,12 @@ async def collect_job_only(url: str) -> Dict[str, Any]:
     )
     if job_id is not None:
         res["job_id"] = job_id
+    elif supabase_client:
+        # DB 에 저장되지 않았는데 '저장됨'으로 세지 않도록 오류로 돌려준다 (권한/키 문제 가능)
+        return {
+            "status": "ERROR",
+            "message": "DB 저장에 실패했습니다. SUPABASE_KEY 가 서버용(service_role/secret) 키인지 확인하세요.",
+        }
     return res
 
 
@@ -1226,6 +1232,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
         site_stats: Dict[str, Dict[str, Any]] = {}
         source_found: Dict[str, int] = {}
         blocked_sites: set[str] = set()
+        load_failures: Dict[str, int] = {}
         for site_key, label, base_url, pages, source_id in build_scan_targets():
             st = site_stats.setdefault(site_key, {"found": 0, "note": ""})
             if site_key in blocked_sites:
@@ -1237,6 +1244,12 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
                     blocked_sites.add(site_key)
                     st["note"] = "BLOCKED (차단 감지, 이 사이트는 오늘 중단)"
                     break
+                if err == "ERROR":
+                    load_failures[site_key] = load_failures.get(site_key, 0) + 1
+                    if load_failures[site_key] >= 2:
+                        blocked_sites.add(site_key)
+                        st["note"] = "BLOCKED (접속 불가: 이 서버에서 연결이 계속 실패해 이번 실행에서 중단)"
+                        break
                 found += len(urls)
                 candidates.extend(urls)
                 await asyncio.sleep(random.uniform(2, 4))
@@ -1286,7 +1299,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
                 summary["errors"] += 1
                 consecutive_errors += 1
                 if consecutive_errors >= 3:
-                    summary["stopped_reason"] = "연속 오류 3회로 중단 (차단 또는 네트워크 문제 가능)"
+                    summary["stopped_reason"] = "연속 오류 3회로 중단 (" + str(res.get("message", "차단 또는 네트워크 문제 가능"))[:120] + ")"
                     break
                 await asyncio.sleep(random.uniform(2, 4))
                 continue  # 오류는 기록하지 않아 다음 실행에서 재시도

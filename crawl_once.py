@@ -35,7 +35,8 @@ async def main() -> int:
     await asyncio.to_thread(agent.send_telegram_text, "\n".join(lines))
 
     all_blocked = bool(sites) and len(blocked) == len(sites)
-    return 1 if (summary.get("status") == "ERROR" or all_blocked) else 0
+    nothing_saved = summary.get("saved", 0) == 0 and summary.get("errors", 0) > 0
+    return 1 if (summary.get("status") == "ERROR" or all_blocked or nothing_saved) else 0
 
 
 if __name__ == "__main__":
