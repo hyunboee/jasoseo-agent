@@ -612,10 +612,10 @@ def save_to_supabase(
                 "dedup_key": dedup_key,
                 "jd_hash": jd_hash,
                 "jd_raw": payload["jd_raw"],
-                "fit_score": payload.get("fit_score", 0),
+                "fit_score": payload.get("fit_score"),
                 "research": payload.get("research", {}),
                 "specialized_prompt": payload.get("specialized_prompt", ""),
-                "status": "작성전",
+                "status": payload.get("status", "작성전"),
                 "created_at": now_iso,
             }
         ).execute()
@@ -883,7 +883,9 @@ CRAWL_TIME = (os.getenv("CRAWL_TIME") or "09:00").strip()
 CRAWL_SITES = [x.strip().lower() for x in os.getenv("CRAWL_SITES", "saramin,jobkorea,incruit").split(",") if x.strip()]
 CRAWL_KEYWORDS = [x.strip() for x in os.getenv("CRAWL_KEYWORDS", "").split(",") if x.strip()] or TARGET_ROLES
 CRAWL_PAGES = max(1, int(os.getenv("CRAWL_PAGES") or "1"))
-CRAWL_MAX_DETAIL = max(1, int(os.getenv("CRAWL_MAX_DETAIL") or "15"))
+CRAWL_MAX_DETAIL = max(1, int(os.getenv("CRAWL_MAX_DETAIL") or "60"))
+# jd(기본): 공고 본문만 수집 / full: 수집 즉시 AI 분석·초안까지 (일일 상한·적합도 필터 적용)
+CRAWL_MODE = (os.getenv("CRAWL_MODE") or "jd").strip().lower()
 CRAWL_STATE_PATH = os.path.abspath("./crawl_state.json")
 
 SITE_CONFIGS: Dict[str, Dict[str, str]] = {
@@ -1182,6 +1184,30 @@ def send_telegram_text(text: str) -> bool:
         return False
 
 
+async def collect_job_only(url: str) -> Dict[str, Any]:
+    """공고 본문(JD)만 수집해 '수집됨' 상태로 저장한다. AI 호출 없음 (자소서는 웹에서 선택 후 RUN)."""
+    res = await scrape_job(ScrapeRequest(url=url, run_pipeline=False))
+    if res.get("status") != "OK":
+        return res
+    norm_url = normalize_url(url)
+    dedup_key = make_dedup_key(res["company"], res["role"], res["deadline"])
+    jd_hash = make_jd_hash(res["jd_raw"])
+    dup_reason = await asyncio.to_thread(check_duplicate, norm_url, dedup_key, jd_hash)
+    if dup_reason:
+        res["pipeline_skipped"] = True
+        res["skip_reason"] = dup_reason
+        return res
+    record_seen(norm_url, dedup_key, jd_hash)
+    res["status_label"] = "수집됨"
+    job_id = await asyncio.to_thread(
+        save_to_supabase, norm_url, dedup_key, jd_hash,
+        {**res, "status": "수집됨", "fit_score": None, "research": {}, "specialized_prompt": "", "essays": []},
+    )
+    if job_id is not None:
+        res["job_id"] = job_id
+    return res
+
+
 async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
     """사이트·키워드별 목록 수집 → 신규 URL 필터 → 기존 파이프라인 실행."""
     global _crawl_running, _last_crawl
@@ -1246,7 +1272,10 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
         consecutive_errors = 0
         for url in batch:
             norm = normalize_url(url)
-            res = await scrape_job(ScrapeRequest(url=url, run_pipeline=True))
+            if CRAWL_MODE == "full":
+                res = await scrape_job(ScrapeRequest(url=url, run_pipeline=True))
+            else:
+                res = await collect_job_only(url)
             status = res.get("status")
             if status == "LOGIN_REQUIRED":
                 await browser_manager.close_pending_page(url)

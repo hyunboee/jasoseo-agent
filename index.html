@@ -135,10 +135,19 @@
         </div>
         <select id="status-filter" onchange="renderJobList()" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50 focus:outline-none focus:border-indigo-500">
           <option value="ALL">전체 상태 보기</option>
+          <option value="수집됨">수집됨 (자소서 전)</option>
           <option value="작성전">작성전</option>
           <option value="수정중">수정중</option>
           <option value="제출완료">제출완료</option>
         </select>
+      </div>
+      <div class="px-3 pt-2 pb-2 border-b border-slate-100 space-y-1.5">
+        <input id="job-search" oninput="renderJobList()" placeholder="회사·직무 검색" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500">
+        <div class="flex items-center justify-between gap-1">
+          <label class="flex items-center gap-1 text-[11px] font-semibold text-slate-600 cursor-pointer"><input type="checkbox" id="chk-all" onchange="toggleSelectAllJobs(this.checked)"> 전체</label>
+          <button id="btn-run-selected" onclick="runSelectedJobs()" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:bg-slate-300 transition" disabled>▶ RUN (0)</button>
+        </div>
+        <p id="run-progress" class="hidden text-[10px] text-indigo-600 font-semibold"></p>
       </div>
       <div id="job-list" class="flex-1 overflow-y-auto p-3 space-y-2 select-text"></div>
     </aside>
@@ -252,7 +261,13 @@
     <div id="resizer-2" class="resizer-v" title="드래그하여 JD 영역과 자소서 작성칸 너비 조절"></div>
 
     <!-- 3단(우측): 자소서 에디터 + 현직 평가관 심사 버튼 + 문항별 AI 대화형 수정 패널 -->
-    <section id="pane-right" class="flex-1 bg-white flex flex-col overflow-hidden min-w-[420px]">
+    <section id="pane-right" class="relative flex-1 bg-white flex flex-col overflow-hidden min-w-[420px]">
+      <div id="editor-empty-overlay" class="hidden absolute inset-0 z-20 bg-white flex flex-col items-center justify-center gap-3 p-8 text-center">
+        <div class="text-3xl">📄</div>
+        <p class="text-sm font-bold text-slate-800">아직 자소서를 만들지 않은 공고예요</p>
+        <p class="text-xs text-slate-500 leading-relaxed">가운데 화면에서 공고 내용(JD)을 읽어 보세요.<br>마음에 들면 왼쪽 목록에서 체크하고 <b>RUN</b>을 누르거나, 아래 버튼으로 이 공고만 바로 작성할 수 있어요.</p>
+        <button onclick="runJobsByIds([selectedJobId])" class="text-xs font-bold px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm transition">▶ 이 공고 자소서 작성</button>
+      </div>
       <div class="px-5 pt-3.5 pb-2.5 border-b border-slate-200 shrink-0">
         <div class="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
           <div class="flex items-center gap-1.5 flex-wrap">
@@ -267,6 +282,7 @@
 
           <div class="flex items-center gap-2">
             <select id="editor-job-status" onchange="updateJobStatus(this.value)" class="text-xs font-semibold border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50">
+              <option value="수집됨">상태: 수집됨</option>
               <option value="작성전">상태: 작성전</option>
               <option value="수정중">상태: 수정중</option>
               <option value="제출완료">상태: 제출완료</option>
@@ -2308,31 +2324,174 @@ ${currentDraft}
       return job?.questions[selectedQuestionIdx];
     }
 
-    function renderJobList() {
+    let runSelected = new Set();
+    let isRunningBatch = false;
+
+    function visibleJobs() {
       const filter = document.getElementById('status-filter').value;
+      const kw = (document.getElementById('job-search')?.value || '').trim().toLowerCase();
+      return state.jobs.filter(j =>
+        (filter === 'ALL' || j.status === filter) &&
+        (!kw || (j.company + ' ' + j.role).toLowerCase().includes(kw)));
+    }
+
+    function renderJobList() {
       const listEl = document.getElementById('job-list');
-      const filtered = state.jobs.filter(j => filter === 'ALL' || j.status === filter);
+      const filtered = visibleJobs();
+      const validIds = new Set(state.jobs.map(j => String(j.id)));
+      runSelected.forEach(id => { if (!validIds.has(id)) runSelected.delete(id); });
       document.getElementById('job-count').textContent = `${filtered.length}건`;
 
       listEl.innerHTML = filtered.map(job => {
         const isSelected = job.id === selectedJobId;
+        const hasEssay = (job.questions || []).length > 0;
         const badgeColor = job.status === '제출완료' ? 'bg-emerald-100 text-emerald-700'
           : job.status === '수정중' ? 'bg-amber-100 text-amber-700'
+          : job.status === '수집됨' ? 'bg-sky-100 text-sky-700'
           : 'bg-slate-100 text-slate-600';
+        const checked = runSelected.has(String(job.id)) ? 'checked' : '';
         return `
           <div onclick="selectJob('${job.id}')" class="p-3 rounded-xl border cursor-pointer transition ${isSelected ? 'border-indigo-500 bg-indigo-50/50 shadow-sm' : 'border-slate-200 bg-white hover:border-indigo-300'}">
             <div class="flex items-center justify-between mb-1">
               <div class="flex items-center gap-1">
-                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeColor}">${job.status}</span>
-                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">✨ 특화</span>
+                <input type="checkbox" ${checked} onclick="event.stopPropagation(); toggleRunSelect('${job.id}', this.checked)" class="mr-0.5">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeColor}">${escapeHtml(job.status)}</span>
+                ${hasEssay ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">✨ 특화</span>' : ''}
               </div>
-              <span class="text-[10px] font-semibold text-slate-400">~${job.deadline}</span>
+              <span class="text-[10px] font-semibold text-slate-400">${job.deadline ? '~' + escapeHtml(job.deadline) : ''}</span>
             </div>
-            <h3 class="font-bold text-sm text-slate-900">${job.company}</h3>
-            <p class="text-xs text-slate-500 mt-0.5 truncate">${job.role}</p>
+            <h3 class="font-bold text-sm text-slate-900">${escapeHtml(job.company)}</h3>
+            <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(job.role)}</p>
           </div>
         `;
-      }).join('');
+      }).join('') || '<p class="text-xs text-slate-400 text-center py-6">표시할 공고가 없어요.</p>';
+      updateRunButton();
+    }
+
+    function updateRunButton() {
+      const btn = document.getElementById('btn-run-selected');
+      if (!btn) return;
+      btn.textContent = `▶ RUN (${runSelected.size})`;
+      btn.disabled = isRunningBatch || runSelected.size === 0;
+      const vis = visibleJobs();
+      const all = document.getElementById('chk-all');
+      if (all) all.checked = vis.length > 0 && vis.every(j => runSelected.has(String(j.id)));
+    }
+
+    function toggleRunSelect(id, on) {
+      if (on) runSelected.add(String(id)); else runSelected.delete(String(id));
+      updateRunButton();
+    }
+
+    function toggleSelectAllJobs(on) {
+      visibleJobs().forEach(j => { if (on) runSelected.add(String(j.id)); else runSelected.delete(String(j.id)); });
+      renderJobList();
+    }
+
+    function runSelectedJobs() { runJobsByIds([...runSelected]); }
+
+    async function runJobsByIds(ids) {
+      if (isRunningBatch) return;
+      ids = (ids || []).filter(Boolean).map(String);
+      if (!ids.length) return;
+      if (!state.apiKey || state.apiKey.trim().length <= 10) {
+        showToast('먼저 오른쪽 위 설정에서 Gemini API 키를 입력해 주세요.', 'error');
+        if (typeof openApiKeyModal === 'function') openApiKeyModal();
+        return;
+      }
+      if (ids.length >= 10 && !confirm(`${ids.length}건의 자소서를 한꺼번에 작성해요. AI 사용량이 많이 늘 수 있어요. 계속할까요?`)) return;
+      isRunningBatch = true;
+      const prog = document.getElementById('run-progress');
+      prog.classList.remove('hidden');
+      let done = 0, failed = 0, lastErr = '';
+      for (const id of ids) {
+        const job = state.jobs.find(j => String(j.id) === id);
+        if (!job) continue;
+        prog.textContent = `작성 중 ${done + failed + 1}/${ids.length} · ${job.company}`;
+        updateRunButton();
+        try {
+          await generateEssaysForJob(job);
+          done++;
+          runSelected.delete(id);
+          saveState();
+          renderJobList();
+          if (String(selectedJobId) === id) { renderCenterPanel(); renderEditor(); }
+        } catch (err) {
+          failed++;
+          lastErr = err.message || String(err);
+          if (/quota|429|RESOURCE_EXHAUSTED|API key|permission/i.test(lastErr)) break;
+        }
+      }
+      isRunningBatch = false;
+      prog.textContent = `완료 ${done}건` + (failed ? ` · 실패 ${failed}건 (${lastErr.slice(0, 80)})` : '');
+      renderJobList();
+      renderEditor();
+      showToast(failed ? `자소서 ${done}건 작성, ${failed}건 실패` : `✅ 자소서 ${done}건 작성 완료`, failed ? 'error' : 'success');
+    }
+
+    async function generateEssaysForJob(job) {
+      const company = job.company || '';
+      const role = job.role || '';
+      const jdRaw = job.jdRaw || '';
+      if (jdRaw.length < 30) throw new Error('공고 본문이 비어 있어요.');
+      const questions = [
+        { title: '1. 지원동기 및 입사 후 포부', question: `${company}와 해당 직무에 지원한 동기와 입사 후 달성하고 싶은 목표를 작성해 주세요.`, limit: 700 },
+        { title: '2. 직무 핵심 역량', question: '지원 직무 수행에 필요한 핵심 역량과 이를 입증할 수 있는 구체적 경험을 기술해 주세요.', limit: 800 }
+      ];
+      const model = state.geminiModel || 'gemini-3.5-flash-lite';
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`;
+      const prompt = `
+당신은 대한민국 채용 전문 컨설턴트입니다.
+아래 채용공고를 분석해 [1. 기업 동향 및 처우 리포트], [2. 공고 특화 지침], [3. 문항별 자소서 초안]을 JSON으로 생성하세요.
+
+[공고 URL] ${job.url || ''}
+[기업명 / 직무] ${company} / ${role}
+[채용공고 원문] ${jdRaw.slice(0, 12000)}
+[공통 작성 지침] ${state.globalPrompt}
+[지원자 경험 창고(STAR)] ${JSON.stringify(state.experiences)}
+[작성할 문항] ${JSON.stringify(questions)}
+
+[반드시 아래 JSON 형식으로만 응답]
+{
+  "specialized_prompt": "이 공고 전용 특화 지침 3가지",
+  "research": {
+    "news": [{"text": "최근 주요 동향 요약", "sourceTitle": "관련 기사 검색", "sourceUrl": "https://search.naver.com/search.naver?query=${encodeURIComponent(company)}"}],
+    "strategy": [{"text": "핵심 사업 전략 요약", "sourceTitle": "채용공고", "sourceUrl": "${job.url || ''}"}],
+    "talent": [{"text": "인재상 키워드", "sourceTitle": "기업 정보", "sourceUrl": "${job.url || ''}"}],
+    "compensation": {"entrySalary": "알려진 신입 초봉 (불명확하면 '비공개')", "avgSalary": "알려진 평균 연봉", "bonus": "성과급 체계", "benefits": "주요 복지", "sourceTitle": "참고 출처명", "sourceUrl": "https://search.naver.com/search.naver?query=${encodeURIComponent(company + ' 초봉 연봉 복지')}"}
+  },
+  "essays": [
+    {"title": "1. 지원동기 및 입사 후 포부", "question": "문항 원문", "limit": 700, "matchedExp": "활용한 핵심 경험 제목", "draft": "완성된 자소서 초안 (공백 포함 글자수 제한의 85~95%)"}
+  ]
+}`;
+      const res = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.4 } })
+      });
+      if (!res.ok) {
+        let msg = '초안 생성 실패';
+        try { msg = (await res.json()).error?.message || msg; } catch (e) {}
+        throw new Error(`Gemini API 오류: ${msg}`);
+      }
+      const data = await res.json();
+      const parsed = JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+      const nowStr = getNowFullStr();
+      const essays = (parsed.essays || []).filter(e => e && e.draft);
+      if (!essays.length) throw new Error('AI가 초안을 만들지 못했어요.');
+      job.specializedPrompt = parsed.specialized_prompt || buildAutoSpecializedPrompt(company, role, jdRaw);
+      if (parsed.research) job.research = parsed.research;
+      job.questions = essays.map((es, idx) => ({
+        id: `q-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        title: es.title || questions[idx]?.title || `${idx + 1}번 문항`,
+        question: es.question || questions[idx]?.question || '',
+        limit: es.limit || 700,
+        matchedExp: es.matchedExp || state.experiences[0]?.title || '내 경험 창고 참고',
+        lastEvaluation: null,
+        chatHistory: [{ role: 'ai', text: `[${es.title || `${idx + 1}번 문항`}] 초안을 작성했어요. 수정하고 싶은 방향을 채팅으로 말씀해 주세요.`, time: getNowTime() }],
+        versions: [{ v: 1, time: nowStr, memo: '▶ RUN 으로 AI 초안 생성', text: es.draft || '' }]
+      }));
+      job.status = '수정중';
     }
 
     function selectJob(jobId) {
@@ -2356,7 +2515,7 @@ ${currentDraft}
       document.getElementById('center-company-title').textContent = `${job.company} · ${job.role}`;
       document.getElementById('jd-origin-url').href = job.url;
 
-      const isImageMode = (state.jdViewMode || 'image') === 'image';
+      const isImageMode = (state.jdViewMode || 'image') === 'image' && !!job.jdImageData;
       document.getElementById('btn-jd-mode-image').className = isImageMode
         ? 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-white text-indigo-700 shadow-sm transition flex items-center gap-1'
         : 'px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition flex items-center gap-1';
@@ -2561,7 +2720,16 @@ ${currentDraft}
 
     function renderEditor() {
       const job = getCurrentJob();
-      if (!job) return;
+      const overlay = document.getElementById('editor-empty-overlay');
+      if (!job || !(job.questions || []).length) {
+        if (overlay) overlay.classList.toggle('hidden', !job);
+        if (job) {
+          document.getElementById('editor-role-badge').textContent = `${job.company} · ${job.role}`;
+          document.getElementById('editor-job-status').value = job.status;
+        }
+        return;
+      }
+      if (overlay) overlay.classList.add('hidden');
       document.getElementById('editor-role-badge').textContent = `${job.company} · ${job.role}`;
       document.getElementById('editor-job-status').value = job.status;
 
