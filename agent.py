@@ -1239,7 +1239,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
                     break
                 found += len(urls)
                 candidates.extend(urls)
-                await asyncio.sleep(random.uniform(3, 6))
+                await asyncio.sleep(random.uniform(2, 4))
             st["found"] += found
             if source_id:
                 source_found[source_id] = found
@@ -1288,7 +1288,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
                 if consecutive_errors >= 3:
                     summary["stopped_reason"] = "연속 오류 3회로 중단 (차단 또는 네트워크 문제 가능)"
                     break
-                await asyncio.sleep(random.uniform(4, 8))
+                await asyncio.sleep(random.uniform(2, 4))
                 continue  # 오류는 기록하지 않아 다음 실행에서 재시도
             else:
                 consecutive_errors = 0
@@ -1304,7 +1304,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
                     state["done"][norm] = {"date": today_kst_str(), "status": "saved"}
                     summary["saved"] += 1
             save_crawl_state(state)
-            await asyncio.sleep(random.uniform(4, 8))
+            await asyncio.sleep(random.uniform(2, 4))
         save_crawl_state(state)
         summary["status"] = "OK"
     except Exception as exc:
