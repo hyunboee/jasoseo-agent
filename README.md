@@ -4,7 +4,7 @@
 
 ## 구성
 - `index.html` + `config.js` — 웹 화면 (GitHub Pages 로 배포, 이메일 로그인 필요)
-- `.github/workflows/daily-crawl.yml` — 매일 00:01 KST 공고 자동 수집 (GitHub Actions)
+- `.github/workflows/daily-crawl.yml` — 매일 00:36 KST 공고 자동 수집 (GitHub Actions)
 - `.github/workflows/pages.yml` — 화면 배포
 - `crawl_once.py`, `agent.py` — 수집·분석 코드
 - `supabase_schema.sql` — DB 스키마와 접근 제한(RLS)
