@@ -355,10 +355,19 @@ def extract_basic_fields_from_html(url: str, title: str, html: str, text: str) -
     for tag in soup(["script", "style", "noscript", "svg"]):
         tag.decompose()
 
+    # 메뉴·푸터 같은 공통 영역은 본문이 아니므로 제거
+    for tag in soup(["header", "nav", "footer", "aside"]):
+        tag.decompose()
     # Extract clean JD text
     main_el = soup.find("main") or soup.find("article") or soup.body
     raw_lines = [line.strip() for line in (main_el.get_text("\n") if main_el else text).splitlines()]
-    jd_raw = "\n".join(line for line in raw_lines if line)
+    raw_lines = [line for line in raw_lines if line]
+    # 그래도 앞쪽에 짧은 메뉴 문구가 길게 이어지면, 공고 핵심 항목이 처음 나오는 곳부터 사용한다.
+    label_re = re.compile(r"(모집부문|모집분야|근무지|근무부서|접수기간|담당업무|주요업무|자격요건|지원자격)")
+    first_label = next((i for i, ln in enumerate(raw_lines[:300]) if label_re.search(ln)), None)
+    if first_label is not None and first_label > 40:
+        raw_lines = raw_lines[max(0, first_label - 6):]
+    jd_raw = "\n".join(raw_lines)
     if len(jd_raw) > 15000:
         jd_raw = jd_raw[:15000]
 
@@ -715,6 +724,24 @@ async def extract_and_process_page(
         }
 
     basic = extract_basic_fields_from_html(raw_url, title, html, text)
+    # 상세 요강(담당업무·자격요건)이 안쪽 프레임(iframe)에 들어 있는 사이트가 많다 → 프레임 본문도 함께 담는다.
+    frame_chunks: List[str] = []
+    try:
+        for fr in page.frames:
+            if fr == page.main_frame:
+                continue
+            try:
+                ft = (await fr.inner_text("body", timeout=3000)).strip()
+            except Exception:
+                continue
+            ft = "\n".join(ln.strip() for ln in ft.splitlines() if ln.strip())
+            if len(ft) >= 200:
+                frame_chunks.append(ft[:12000])
+    except Exception:
+        pass
+    if frame_chunks:
+        basic["jd_raw"] = (basic["jd_raw"] + "\n\n[상세 요강]\n" + "\n\n".join(frame_chunks))[:20000]
+        basic["has_frame_body"] = True
     if len(basic["jd_raw"]) < 50:
         await browser_manager.close_pending_page(raw_url)
         return {
