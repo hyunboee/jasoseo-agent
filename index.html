@@ -1972,6 +1972,33 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
     // ==========================================
     // ⚖️ 현직 서류 평가관 냉정 심사
     // ==========================================
+    function normalizeEvalResult(raw, q, draft) {
+      const txt = (v) => typeof v === 'string' ? v : (v && typeof v === 'object' ? (v.text || v.comment || v.question || v.reason || JSON.stringify(v)) : String(v ?? ''));
+      const arr = (v) => (Array.isArray(v) ? v : (v ? [v] : [])).map(txt).filter(Boolean);
+      const criteria = (Array.isArray(raw.criteria) ? raw.criteria : []).map((c, i) => ({
+        name: txt(c.name) || `${i + 1}번 항목`,
+        score: Math.max(0, Number(c.score) || 0),
+        max: Number(c.max) || 25,
+        rubric: txt(c.rubric),
+        comment: txt(c.comment)
+      }));
+      let total = Number(raw.total_score);
+      if (!isFinite(total) || total <= 0) total = criteria.reduce((a, c) => a + c.score, 0);
+      total = Math.min(100, Math.round(total));
+      return {
+        total_score: total,
+        verdict: txt(raw.verdict) || (total >= 80 ? '서류 합격권' : total >= 70 ? '보완 후 지원 권장' : '재작성 권장'),
+        one_line_comment: txt(raw.one_line_comment) || '평가 결과를 확인해 주세요.',
+        scoring_basis_summary: txt(raw.scoring_basis_summary) || `현재 글자수 ${draft.length}자 / 제한 ${q.limit}자`,
+        criteria,
+        strengths: arr(raw.strengths),
+        weaknesses: arr(raw.weaknesses),
+        sentence_rewrites: (Array.isArray(raw.sentence_rewrites) ? raw.sentence_rewrites : []).map(r => ({ before: txt(r.before), after: txt(r.after), reason: txt(r.reason) })).filter(r => r.before || r.after),
+        interview_questions: arr(raw.interview_questions),
+        auto_fix_instruction: txt(raw.auto_fix_instruction)
+      };
+    }
+
     async function runEvaluatorAudit() {
       if (isEvaluating) return;
       const job = getCurrentJob();
@@ -2002,9 +2029,9 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
 
 [평가 대상 공고]
 - 기업명 / 직무: ${job.company} / ${job.role}
-- 채용공고 원문(JD): ${job.jdRaw}
+- 채용공고 원문(JD): ${getJdDisplayText(job).text.slice(0, 9000)}
 - 지원자가 형광펜으로 강조한 핵심 JD 문장: ${highlightedText || '없음'}
-- 기업 최근 6개월 동향: ${JSON.stringify(job.research)}
+- 기업 최근 6개월 동향: ${JSON.stringify(job.research || {}).slice(0, 2500)}
 - 문항 질문: ${q.question} (글자수 제한: 공백 포함 ${q.limit}자)
 
 [지원자 제출 자소서 본문 (현재 글자수: ${currentDraft.length}자)]
@@ -2031,23 +2058,10 @@ ${currentDraft}
   "auto_fix_instruction": "AI 에디터에게 전달할 구체적 수정 지시문"
 }
 `;
-          const response = await fetch(apiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: evalPrompt }] }],
-              generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
-            })
-          });
-
-          if (!response.ok) {
-            const errData = await response.json();
-            throw new Error(errData.error?.message || 'Gemini API 심사 오류');
-          }
-
-          const data = await response.json();
-          const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-          evalResult = JSON.parse(rawJson);
+          let raw;
+          try { raw = await geminiCall(evalPrompt, { json: true }); }
+          catch (e1) { raw = await geminiCall(evalPrompt, { json: true }); }   // 한 번 더 재시도
+          evalResult = normalizeEvalResult(raw, q, currentDraft);
         } else {
           await new Promise(r => setTimeout(r, 750));
           evalResult = buildDemoEvaluationReport(currentDraft, job, q, highlightedText);
@@ -2055,11 +2069,15 @@ ${currentDraft}
 
         q.lastEvaluation = evalResult;
         saveState();
+        // 채점 중 표시로 바뀐 버튼(점수 배지 포함)을 먼저 원래대로 되돌린 뒤 배지를 갱신해야 함
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
         updateEvalBadges();
         openEvaluationModal();
 
       } catch (err) {
         showToast(`평가관 심사 중 오류: ${err.message}`, 'error');
+        if (!/API|키|quota|429/i.test(err.message || '') ) {} 
       } finally {
         btn.innerHTML = originalHtml;
         btn.disabled = false;
@@ -2582,7 +2600,7 @@ ${currentDraft}
     async function geminiCall(prompt, { json = true, search = false } = {}) {
       const model = state.geminiModel || 'gemini-3.5-flash-lite';
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`;
-      const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3 } };
+      const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 8192 } };
       if (json && !search) body.generationConfig.responseMimeType = 'application/json';
       if (search) body.tools = [{ google_search: {} }];
       let res = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -2598,12 +2616,18 @@ ${currentDraft}
         throw new Error('Gemini API 오류: ' + msg);
       }
       const data = await res.json();
-      const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+      const cand = data.candidates?.[0];
+      const text = (cand?.content?.parts || []).map(p => p.text || '').join('');
+      if (!text.trim()) {
+        const why = data.promptFeedback?.blockReason || cand?.finishReason || '빈 응답';
+        throw new Error('AI가 응답하지 않았어요 (' + why + '). 잠시 후 다시 시도해 주세요.');
+      }
       if (!json) return text;
       const cleaned = text.replace(/```json|```/g, '');
       const a = cleaned.indexOf('{'), b = cleaned.lastIndexOf('}');
-      if (a < 0 || b < 0) throw new Error('AI 응답을 읽지 못했어요. 다시 시도해 주세요.');
-      return JSON.parse(cleaned.slice(a, b + 1));
+      if (a < 0 || b < 0) throw new Error('AI 응답 형식을 읽지 못했어요. 다시 시도해 주세요.');
+      try { return JSON.parse(cleaned.slice(a, b + 1)); }
+      catch (e) { throw new Error('AI 응답이 중간에 끊겨 읽지 못했어요' + (cand?.finishReason === 'MAX_TOKENS' ? ' (너무 길어요)' : '') + '. 다시 시도해 주세요.'); }
     }
 
     // ---- 글자수 검증/보정 (AI는 글자수를 잘못 세므로 코드로 직접 세어 맞춤) ----
