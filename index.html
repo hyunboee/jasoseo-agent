@@ -49,6 +49,48 @@
       background-color: #ffffff;
     }
 
+
+    /* ===== 모바일(휴대폰) 레이아웃: 한 번에 한 화면, 하단 탭으로 이동 ===== */
+    #mobile-nav { display: none; }
+    @media (max-width: 767px) {
+      html, body { height: 100dvh; }
+      body { height: 100dvh; }
+      header { padding: 0.5rem 0.75rem !important; gap: 0.4rem !important; flex-wrap: nowrap !important; flex-direction: column; align-items: stretch !important; }
+      header h1 { font-size: 0.85rem !important; }
+      header p { display: none !important; }
+      header > div:first-child { display: none !important; }   /* 제목/로고 줄은 숨겨 화면 공간 확보 */
+      #pane-center > div:first-child > div:first-child { flex-wrap: wrap; }
+      #pane-center > div:first-child > div:first-child > div:first-child { width: 100%; }
+      #jd-origin-url, #jd-origin-url-alt, #pane-center span.bg-slate-100 { white-space: nowrap; }
+      #center-company-title { white-space: normal; }
+      header > div:last-child { flex-wrap: nowrap !important; overflow-x: auto; justify-content: flex-start !important; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+      header > div:last-child > button { flex-shrink: 0; white-space: nowrap; }
+      #tab-jobs, #tab-calendar, #tab-exp, #tab-sources, button[onclick="resetPanelWidths()"], #btn-open-guide, header .h-5 { display: none !important; }
+      #view-jobs { display: block; position: relative; overflow: hidden !important; }
+      #view-jobs.hidden { display: none; }
+      #resizer-1, #resizer-2 { display: none !important; }
+      #pane-left, #pane-center, #pane-right { display: none; width: 100% !important; min-width: 0 !important; max-width: none !important; height: 100%; }
+      body[data-mpane="left"] #pane-left { display: flex; }
+      body[data-mpane="center"] #pane-center { display: flex; }
+      body[data-mpane="right"] #pane-right { display: flex; overflow-y: auto; }
+      #pane-right > div.flex-1 { overflow: visible !important; flex: none; }
+      #essay-editor-box { min-height: 460px; flex: none !important; padding: 0.75rem !important; }
+      #chat-panel-box { height: 480px !important; flex: none !important; }
+      #view-calendar, #view-exp, #view-sources { padding: 0.75rem !important; }
+      input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select { font-size: 16px !important; }
+      #job-list input[type="checkbox"] { width: 20px; height: 20px; }
+      div:has(> #version-memo-input) { flex-wrap: wrap; }
+      #version-memo-input { flex: 1 1 100%; min-width: 0; }
+      #pane-right, #pane-center, #pane-left { overflow-x: hidden; }
+      button, select { min-height: 34px; }
+      .fixed.inset-0 > div { max-height: 92dvh; overflow-y: auto; }
+      #toast-container { top: 0.5rem; max-width: 92vw; }
+      #mobile-nav { display: flex; flex-shrink: 0; background: #fff; border-top: 1px solid #e2e8f0; padding-bottom: env(safe-area-inset-bottom); }
+      #mobile-nav button { flex: 1; padding: 0.4rem 0 0.3rem; font-size: 10px; font-weight: 700; color: #64748b; display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 48px; }
+      #mobile-nav button span.ic { font-size: 17px; line-height: 1; }
+      #mobile-nav button.on { color: #4338ca; background: #eef2ff; }
+    }
+
     /* 인터랙티브 가이드 스포트라이트 강조 효과 */
     .guide-spotlight {
       position: relative !important;
@@ -59,7 +101,7 @@
     }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden select-none">
+<body data-mpane="left" class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden select-none">
 
 
   <!-- 로그인 -->
@@ -927,6 +969,17 @@
       </div>
     </div>
   </div>
+
+
+  <!-- 모바일 하단 탭 (휴대폰에서만 보임) -->
+  <nav id="mobile-nav">
+    <button data-mt="left" onclick="mobileGo('left')"><span class="ic">📋</span>공고</button>
+    <button data-mt="center" onclick="mobileGo('center')"><span class="ic">📄</span>JD</button>
+    <button data-mt="right" onclick="mobileGo('right')"><span class="ic">✍️</span>자소서</button>
+    <button data-mt="calendar" onclick="mobileGo('calendar')"><span class="ic">📅</span>일정</button>
+    <button data-mt="exp" onclick="mobileGo('exp')"><span class="ic">🗂️</span>경험</button>
+    <button data-mt="sources" onclick="mobileGo('sources')"><span class="ic">🔗</span>수집</button>
+  </nav>
 
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
@@ -2477,6 +2530,27 @@ ${currentDraft}
       }
     }
 
+    // ---- 모바일 화면 전환 ----
+    function isMobileView() { return window.matchMedia('(max-width: 767px)').matches; }
+    let mobileTab = 'left';
+    function updateMobileNav() {
+      document.querySelectorAll('#mobile-nav button').forEach(b => b.classList.toggle('on', b.dataset.mt === mobileTab));
+    }
+    function mobileGo(target) {
+      mobileTab = target;
+      if (['left', 'center', 'right'].includes(target)) {
+        document.body.dataset.mpane = target;
+        switchMainTab('jobs');
+      } else {
+        switchMainTab(target);
+      }
+      updateMobileNav();
+    }
+    function openJobFromList(id) {
+      selectJob(id);
+      if (isMobileView()) mobileGo('center');   // 휴대폰: 공고를 누르면 JD 화면으로 이동
+    }
+
     function switchMainTab(tab) {
       document.getElementById('view-jobs').classList.toggle('hidden', tab !== 'jobs');
       document.getElementById('view-calendar').classList.toggle('hidden', tab !== 'calendar');
@@ -2491,6 +2565,8 @@ ${currentDraft}
       document.getElementById('tab-exp').className = tab === 'exp' ? activeClass : inactiveClass;
       document.getElementById('tab-sources').className = tab === 'sources' ? activeClass : inactiveClass;
 
+      mobileTab = tab === 'jobs' ? (document.body.dataset.mpane || 'left') : tab;
+      updateMobileNav();
       if (tab === 'calendar') renderCalendarView();
       if (tab === 'exp') renderExperiences();
       if (tab === 'sources') loadCrawlSources();
@@ -2554,7 +2630,7 @@ ${currentDraft}
           : 'bg-slate-100 text-slate-600';
         const checked = runSelected.has(String(job.id)) ? 'checked' : '';
         return `
-          <div onclick="selectJob('${job.id}')" class="p-3 rounded-xl border cursor-pointer transition ${isSelected ? 'border-indigo-500 bg-indigo-50/50 shadow-sm' : 'border-slate-200 bg-white hover:border-indigo-300'}">
+          <div onclick="openJobFromList('${job.id}')" class="p-3 rounded-xl border cursor-pointer transition ${isSelected ? 'border-indigo-500 bg-indigo-50/50 shadow-sm' : 'border-slate-200 bg-white hover:border-indigo-300'}">
             <div class="flex items-center justify-between mb-1">
               <div class="flex items-center gap-1">
                 <input type="checkbox" ${checked} onclick="event.stopPropagation(); toggleRunSelect('${job.id}', this.checked)" class="mr-0.5">
