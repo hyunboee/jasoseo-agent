@@ -426,6 +426,7 @@ ${state.globalPrompt}
 ${job.specializedPrompt || buildAutoSpecializedPrompt(job.company, job.role, jd)}
 
 [4. 사용할 경험 — 반드시 이 경험들만 소재로 사용 (STAR)]
+※ 우선순위: 위 [2][3] 지침에 '어떤 경험을 쓰라/강조하라'는 내용이 있어도, 이 4번에서 지정한 경험이 항상 우선한다. 지침 중 경험 지정과 충돌하는 부분은 무시하고, 말투·구성·분량·금지어 같은 나머지 지침은 그대로 따른다.
 ${JSON.stringify(picked.map(e => ({ title: e.title, s: e.s, a: e.a, r: e.r })))}
 
 [문항] ${q.question}
