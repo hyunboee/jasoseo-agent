@@ -2625,6 +2625,7 @@ ${currentDraft}
           ${sites ? `<div class="text-[11px] text-slate-500 mt-2">${sites}</div>` : ''}
           ${r.stopped_reason ? `<div class="text-[11px] text-amber-700 mt-1">⚠ ${escapeHtml(r.stopped_reason)}</div>` : ''}
           ${r.message ? `<div class="text-[11px] text-rose-600 mt-1">${escapeHtml(r.message)}</div>` : ''}
+          ${(r.error_items && r.error_items.length) ? `<details class="mt-2"><summary class="text-[11px] font-bold text-rose-600 cursor-pointer">오류 상세 ${r.error_items.length}건 보기</summary><div class="mt-1 space-y-1">${r.error_items.map(e => `<div class="text-[11px] text-slate-600 break-all"><a href="${escapeHtml(e.url)}" target="_blank" rel="noopener" class="text-indigo-600 underline">${escapeHtml(e.url)}</a><br><span class="text-rose-600">${escapeHtml(e.reason || '사유 없음')}</span></div>`).join('')}</div></details>` : ''}
         </div>`;
       }).join('');
     }

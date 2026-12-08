@@ -1045,7 +1045,7 @@ def with_page(site_key: str, url: str, page_no: int) -> str:
     elif site_key == "jobkorea":
         qs["Page_No"] = str(page_no)
     elif site_key == "incruit":
-        qs["startno"] = str((page_no - 1) * 30)
+        qs["page"] = str(page_no)   # job.incruit.com 목록은 page=N (한 페이지 60건)
     return urlunparse(parsed._replace(query=urlencode(qs)))
 
 
@@ -1183,7 +1183,7 @@ def build_scan_targets() -> List[tuple]:
         for x in saved:
             site = detect_site(x["url"])
             if site:
-                targets.append((site, x.get("label") or x["url"][:40], x["url"], max(1, min(3, int(x.get("pages") or 1))), x.get("id")))
+                targets.append((site, x.get("label") or x["url"][:40], x["url"], max(1, min(5, int(x.get("pages") or 1))), x.get("id")))
         return targets
     for site_key in CRAWL_SITES:
         cfg = SITE_CONFIGS.get(site_key)
@@ -1291,6 +1291,7 @@ def save_crawl_history(summary: Dict[str, Any]) -> None:
             "sites": summary.get("sites"),
             "stopped_reason": summary.get("stopped_reason") or None,
             "message": summary.get("message"),
+            "error_items": summary.get("error_items") or None,
         }).execute()
     except Exception as exc:
         logger.warning("crawl_history 기록 실패 (supabase_schema.sql 의 crawl_history 생성 여부 확인): %s", exc)
@@ -1305,7 +1306,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
     started = datetime.now(KST)
     summary: Dict[str, Any] = {
         "status": "RUNNING", "trigger": trigger, "started_at": started.isoformat(),
-        "sites": {}, "discovered": 0, "new": 0, "saved": 0, "skipped": 0, "errors": 0, "stopped_reason": "",
+        "sites": {}, "discovered": 0, "new": 0, "saved": 0, "skipped": 0, "errors": 0, "stopped_reason": "", "error_items": [],
     }
     _last_crawl = summary
     try:
@@ -1332,9 +1333,12 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
                         blocked_sites.add(site_key)
                         st["note"] = "BLOCKED (접속 불가: 이 서버에서 연결이 계속 실패해 이번 실행에서 중단)"
                         break
-                found += len(urls)
-                candidates.extend(urls)
+                new_on_page = [u for u in urls if u not in candidates]
+                found += len(new_on_page)
+                candidates.extend(new_on_page)
                 await asyncio.sleep(random.uniform(2, 4))
+                if page_no > 1 and not new_on_page:
+                    break   # 다음 페이지에 새 공고가 없으면 더 넘기지 않음
             st["found"] += found
             if source_id:
                 source_found[source_id] = found
@@ -1379,6 +1383,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
                 summary["skipped"] += 1
             elif status == "ERROR":
                 summary["errors"] += 1
+                summary["error_items"].append({"url": url, "reason": str(res.get("message", ""))[:200]})
                 consecutive_errors += 1
                 if consecutive_errors >= 3:
                     summary["stopped_reason"] = "연속 오류 3회로 중단 (" + str(res.get("message", "차단 또는 네트워크 문제 가능"))[:120] + ")"
@@ -1405,7 +1410,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
     except Exception as exc:
         logger.exception("[crawl] failed")
         summary["status"] = "ERROR"
-        summary["message"] = str(exc)
+        summary["message"] = f"{type(exc).__name__}: {exc}"[:500]
     finally:
         summary["finished_at"] = datetime.now(KST).isoformat()
         _crawl_running = False

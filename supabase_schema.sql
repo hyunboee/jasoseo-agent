@@ -134,3 +134,5 @@ create table if not exists public.crawl_history (
 );
 alter table public.crawl_history enable row level security;
 create policy "owner only" on public.crawl_history for all to authenticated using ((select private.is_owner())) with check ((select private.is_owner()));
+
+alter table public.crawl_history add column if not exists error_items jsonb;
