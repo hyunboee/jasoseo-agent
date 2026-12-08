@@ -325,7 +325,7 @@ done=true 일 때 star: {"title":"한 줄 제목","s":"상황·과제","a":"본�
   function ivSave() {
     if (!iv.star) return;
     const old = iv.seedId && state.experiences.find(x => String(x.id) === String(iv.seedId));
-    if (old) { old.title = iv.star.title || old.title; old.s = iv.star.s || old.s; old.a = iv.star.a || old.a; old.r = iv.star.r || old.r; }
+    if (old) { snapshotExp(old, '인터뷰 보강 전'); old.title = iv.star.title || old.title; old.s = iv.star.s || old.s; old.a = iv.star.a || old.a; old.r = iv.star.r || old.r; }
     else state.experiences.push({ id: 'exp-' + Date.now(), title: iv.star.title || '새 경험', s: iv.star.s || '', a: iv.star.a || '', r: iv.star.r || '' });
     saveState(); try { renderExperiences(); } catch (e) {}
     iv = { msgs: [], star: null, seed: '', seedId: '' }; renderCoach();
@@ -544,6 +544,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     if (!supabaseClient) return;
     try {
       await supabaseClient.from('profile').update({ extra: state.extra || {} }).eq('id', 'default');
+      for (const e of (state.experiences || [])) if (e.history && e.history.length) await supabaseClient.from('experiences').update({ history: e.history }).eq('id', String(e.id));
       for (const j of (state.jobs || [])) if (j.extra && Object.keys(j.extra).length) await supabaseClient.from('jobs').update({ extra: j.extra }).eq('id', String(j.id));
     } catch (e) { console.warn('coach sync failed', e); }
   };
@@ -553,6 +554,8 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     if (!supabaseClient) return;
     try {
       const [p, js] = await Promise.all([supabaseClient.from('profile').select('extra').eq('id', 'default').maybeSingle(), supabaseClient.from('jobs').select('id,extra')]);
+      const eh = await supabaseClient.from('experiences').select('id,history');
+      (eh.data || []).forEach(r => { const e = state.experiences.find(x => String(x.id) === String(r.id)); if (e && Array.isArray(r.history) && r.history.length) e.history = r.history; });
       if (p.data && p.data.extra && Object.keys(p.data.extra).length) state.extra = p.data.extra;
       (js.data || []).forEach(r => { const j = state.jobs.find(x => String(x.id) === String(r.id)); if (j && r.extra && Object.keys(r.extra).length) j.extra = r.extra; });
       localStorage.setItem('jasoseo_workspace_v11', JSON.stringify(state));
@@ -560,7 +563,63 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     } catch (e) { console.warn('coach load failed', e); }
   };
 
+
+  // ===================== 경험 버전 이력 =====================
+  function snapshotExp(exp, memo) {
+    exp.history = exp.history || [];
+    const last = exp.history[exp.history.length - 1];
+    const same = (a, b) => a && a.title === b.title && a.s === b.s && a.a === b.a && a.r === b.r;
+    if (same(last, exp)) return;
+    exp.history.push({ at: getNowFullStr(), memo, title: exp.title, s: exp.s, a: exp.a, r: exp.r });
+    if (exp.history.length > 30) exp.history.shift();
+  }
+  const _saveExp = saveExperience;
+  saveExperience = function () {
+    const id = $('exp-edit-id').value;
+    if (id) {
+      const e = state.experiences.find(x => x.id === id);
+      if (e) {
+        const n = { title: $('exp-title').value.trim(), s: $('exp-s').value.trim(), a: $('exp-a').value.trim(), r: $('exp-r').value.trim() };
+        if (n.title && (n.title !== e.title || n.s !== e.s || n.a !== e.a || n.r !== e.r)) snapshotExp(e, '직접 수정 전');
+      }
+    }
+    return _saveExp.apply(this, arguments);
+  };
+  const _renderExp = renderExperiences;
+  renderExperiences = function () {
+    _renderExp.apply(this, arguments);
+    document.querySelectorAll('#exp-grid button[onclick^="openExpModal(\'"]').forEach(b => {
+      const id = (b.getAttribute('onclick').match(/'(.*?)'/) || [])[1];
+      const e = state.experiences.find(x => String(x.id) === id); if (!e) return;
+      const h = document.createElement('button');
+      h.className = 'px-2 py-1 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 transition';
+      h.textContent = `🕒 이력${(e.history || []).length ? ' ' + e.history.length : ''}`;
+      h.onclick = () => openExpHist(id);
+      b.parentNode.insertBefore(h, b);
+    });
+  };
+  function openExpHist(id) {
+    const e = state.experiences.find(x => String(x.id) === String(id)); if (!e) return;
+    let m = $('exp-hist-modal');
+    if (!m) { m = document.createElement('div'); m.id = 'exp-hist-modal'; m.className = 'hidden fixed inset-0 bg-slate-900/60 z-[60] flex items-center justify-center p-3 select-text'; document.body.appendChild(m); }
+    const hist = (e.history || []).slice().reverse();
+    m.innerHTML = `<div class="bg-slate-50 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-3 bg-white border-b border-slate-200"><h3 class="font-extrabold text-sm">🕒 경험 이력 · ${esc(e.title)}</h3><button onclick="document.getElementById('exp-hist-modal').classList.add('hidden')" class="text-slate-400 text-lg font-bold">✕</button></div>
+      <div class="p-4 overflow-y-auto space-y-2">
+        <div class="p-3 rounded-xl border-2 border-indigo-300 bg-white text-xs"><b class="text-indigo-700">현재 버전</b><div class="mt-1"><b>${esc(e.title)}</b></div><div>S: ${esc(e.s)}</div><div>A: ${esc(e.a)}</div><div>R: ${esc(e.r)}</div></div>
+        ${hist.map((h, i) => `<div class="p-3 rounded-xl border border-slate-200 bg-white text-xs"><div class="flex items-center justify-between gap-2"><span><b>${esc(h.at)}</b> <span class="text-slate-400">· ${esc(h.memo)}</span></span><button onclick="Coach.restoreExp('${esc(e.id)}', ${(e.history.length - 1) - i})" class="shrink-0 font-bold px-2.5 py-1 rounded-lg bg-slate-900 text-white">이 버전으로 복원</button></div><div class="mt-1"><b>${esc(h.title)}</b></div><div>S: ${esc(h.s)}</div><div>A: ${esc(h.a)}</div><div>R: ${esc(h.r)}</div></div>`).join('') || '<p class="text-xs text-slate-400">아직 이전 버전이 없어요. 수정하거나 인터뷰로 보강하면 이전 내용이 여기에 쌓입니다.</p>'}
+      </div></div>`;
+    m.classList.remove('hidden');
+  }
+  function restoreExp(id, idx) {
+    const e = state.experiences.find(x => String(x.id) === String(id)); const h = e && e.history[idx]; if (!h) return;
+    snapshotExp(e, '복원 전');
+    e.title = h.title; e.s = h.s; e.a = h.a; e.r = h.r;
+    saveState(); renderExperiences(); openExpHist(id); showToast('🕒 선택한 버전으로 복원했어요. (복원 전 내용도 이력에 남아 있어요)', 'success');
+  }
+
   window.Coach = {
+    restoreExp,
     open: (id) => { if (id) { openJobFromList(id); } closeCoach(); },
     close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
     screen: runScreening, unscreen: (id) => { const j = state.jobs.find(x => String(x.id) === String(id)); if (j) { ex(j).screen = { eligible: true, reason: '수동 해제' }; saveState(); renderJobList(); renderCoach(); } },
