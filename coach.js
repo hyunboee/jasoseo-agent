@@ -483,7 +483,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
   const RENDER = { rec: tabRecommend, gap: tabGap, audit: tabAudit, lib: tabLibrary, iv: tabInterview, prep: tabPrep, sub: tabSubmit, style: tabStyle, spec: tabSpec };
   function renderCoach() {
     const m = $('coach-modal'); if (!m) return;
-    $('coach-tabs').innerHTML = TABS.map(([k, l]) => `<button onclick="Coach.tab('${k}')" class="shrink-0 px-3 py-2 rounded-lg text-xs font-bold ${k === coachTab ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('');
+    $('coach-tabs').innerHTML = TABS.map(([k, l]) => `<button onclick="Coach.tab('${k}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${k === coachTab ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('');
     const body = $('coach-body'); const keep = body.scrollTop;
     const scrollKeep = (document.activeElement && document.activeElement.id === 'lib-q');
     body.innerHTML = RENDER[coachTab](); body.scrollTop = keep;
@@ -495,7 +495,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     d.id = 'coach-modal'; d.className = 'hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-3 select-text';
     d.innerHTML = `<div class="bg-slate-50 rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
       <div class="flex items-center justify-between px-4 py-3 bg-white border-b border-slate-200"><h3 class="font-extrabold text-base">🎯 자소서 코치</h3><div class="flex items-center gap-3"><span id="coach-busy" class="hidden text-xs font-bold text-indigo-600"></span><button onclick="Coach.close()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button></div></div>
-      <div id="coach-tabs" class="flex gap-1.5 overflow-x-auto px-3 py-2 bg-white border-b border-slate-100"></div>
+      <div id="coach-tabs" class="flex flex-wrap gap-1.5 px-3 py-2 bg-white border-b border-slate-100"></div>
       <div id="coach-body" class="flex-1 overflow-y-auto p-4"></div></div>`;
     document.body.appendChild(d);
     const nb = document.querySelector('button[onclick^="openNewJobModal"]');
