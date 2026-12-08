@@ -2618,7 +2618,7 @@ ${currentDraft}
       if (error) { el.innerHTML = `<p class="text-xs text-rose-600">기록을 불러오지 못했어요: ${escapeHtml(error.message)}</p>`; return; }
       if (!data || !data.length) { el.innerHTML = '<p class="text-xs text-slate-500">아직 기록이 없습니다. 다음 수집부터 쌓입니다.</p>'; return; }
       const fmt = (t) => t ? new Date(t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '-';
-      const trig = { 'github-actions': '자동/웹 실행', schedule: '예약', manual: '수동' };
+      const trig = { 'supabase-cron': 'Supabase 예약', 'github-actions': '자동/웹 실행', schedule: '예약', manual: '수동' };
       el.innerHTML = data.map(r => {
         const ok = r.status === 'OK';
         const dur = (r.started_at && r.finished_at) ? Math.max(0, Math.round((new Date(r.finished_at) - new Date(r.started_at)) / 1000)) : null;
