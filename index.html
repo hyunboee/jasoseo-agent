@@ -83,6 +83,13 @@
       input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select { font-size: 16px !important; }
       #job-list input[type="checkbox"] { width: 20px; height: 20px; }
       .cal-en { display: none; }
+      #history-modal { padding: 8px !important; }
+      #history-modal > div { max-height: 94dvh !important; }
+      #history-modal > div > div:nth-child(2) { flex-direction: column !important; overflow-y: auto !important; }
+      #history-version-list { width: 100% !important; max-height: 34vh; flex: none; border-right: 0 !important; border-bottom: 1px solid #e2e8f0; }
+      #history-modal > div > div:nth-child(2) > div:last-child { padding: 12px !important; min-width: 0; overflow: visible !important; flex: none !important; }
+      #history-modal > div > div:nth-child(2) > div:last-child > div:last-child { position: sticky; bottom: 0; background: #fff; padding: 8px 0; margin-top: 8px !important; }
+      #preview-version-content { white-space: pre-wrap; overflow-wrap: anywhere; max-height: none !important; overflow-x: auto; }
       header > div:not(:first-child) { flex-wrap: wrap !important; row-gap: 4px; }
       header { height: auto !important; min-height: 0; padding-top: 6px; padding-bottom: 6px; }
       #btn-coach, #btn-new-job, #btn-global-prompt, #btn-api-key { padding-left: 0.5rem !important; padding-right: 0.5rem !important; white-space: nowrap; }
