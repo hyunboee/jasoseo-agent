@@ -122,3 +122,15 @@ create policy "owner only" on public.profile       for all to authenticated usin
 create policy "owner only" on public.experiences   for all to authenticated using ((select private.is_owner())) with check ((select private.is_owner()));
 create policy "owner only" on public.crawl_sources for all to authenticated using ((select private.is_owner())) with check ((select private.is_owner()));
 -- 서버(GitHub Actions / agent.py)는 service_role 키를 쓰므로 RLS 를 우회합니다.
+
+
+-- 수집 기록 (history 탭)
+create table if not exists public.crawl_history (
+  id bigint generated always as identity primary key,
+  trigger text, status text, started_at timestamptz, finished_at timestamptz,
+  discovered int default 0, already_loaded int default 0, new_found int default 0,
+  saved int default 0, skipped int default 0, errors int default 0,
+  sites jsonb, stopped_reason text, message text, created_at timestamptz default now()
+);
+alter table public.crawl_history enable row level security;
+create policy "owner only" on public.crawl_history for all to authenticated using ((select private.is_owner())) with check ((select private.is_owner()));

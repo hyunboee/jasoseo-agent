@@ -68,7 +68,7 @@
       #center-company-title { white-space: normal; }
       header > div:last-child { flex-wrap: nowrap !important; overflow-x: auto; justify-content: flex-start !important; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
       header > div:last-child > button { flex-shrink: 0; white-space: nowrap; }
-      #tab-jobs, #tab-calendar, #tab-exp, #tab-sources, button[onclick="resetPanelWidths()"], #btn-open-guide, header .h-5 { display: none !important; }
+      #tab-jobs, #tab-calendar, #tab-exp, #tab-sources, #tab-history, button[onclick="resetPanelWidths()"], #btn-open-guide, header .h-5 { display: none !important; }
       #view-jobs { display: block; position: relative; overflow: hidden !important; }
       #view-jobs.hidden { display: none; }
       #resizer-1, #resizer-2 { display: none !important; }
@@ -79,7 +79,7 @@
       #pane-right > div.flex-1 { overflow: visible !important; flex: none; }
       #essay-editor-box { min-height: 460px; flex: none !important; padding: 0.75rem !important; }
       #chat-panel-box { height: 480px !important; flex: none !important; }
-      #view-calendar, #view-exp, #view-sources { padding: 0.75rem !important; }
+      #view-calendar, #view-exp, #view-sources, #view-history { padding: 0.75rem !important; }
       input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select { font-size: 16px !important; }
       #job-list input[type="checkbox"] { width: 20px; height: 20px; }
       .cal-en { display: none; }
@@ -155,6 +155,9 @@
       </button>
       <button onclick="switchMainTab('sources')" id="tab-sources" class="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center gap-1">
         🔗 수집 경로
+      </button>
+      <button onclick="switchMainTab('history')" id="tab-history" class="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center gap-1">
+        📜 수집 기록
       </button>
       <div class="h-5 w-[1px] bg-slate-200 mx-0.5"></div>
       <button onclick="signOut()" id="btn-logout" class="hidden px-3 py-2 rounded-lg text-xs font-semibold text-slate-500 hover:bg-slate-100 transition">로그아웃</button>
@@ -564,6 +567,19 @@
   </main>
 
   <!-- 메인 뷰 4: 수집 경로 (검색 URL 등록 → 매일 GitHub가 자동 수집) -->
+  <main id="view-history" class="hidden flex-1 overflow-y-auto p-6 select-text">
+    <div class="max-w-4xl mx-auto w-full space-y-4">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">📜 수집 기록</h2>
+          <p class="text-xs text-slate-500 mt-1">수집이 끝날 때마다 검색된 공고 수, 이미 적재된 수, 신규 등록 수가 기록됩니다. (최근 50회)</p>
+        </div>
+        <button onclick="loadCrawlHistory()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-200 hover:bg-slate-50">🔄 새로고침</button>
+      </div>
+      <div id="history-list" class="space-y-2.5"><p class="text-xs text-slate-400">불러오는 중...</p></div>
+    </div>
+  </main>
+
   <main id="view-sources" class="hidden flex-1 overflow-y-auto p-6 select-text">
     <div class="max-w-4xl mx-auto w-full space-y-5">
       <div>
@@ -990,7 +1006,8 @@
     <button data-mt="right" onclick="mobileGo('right')"><span class="ic">✍️</span>자소서</button>
     <button data-mt="calendar" onclick="mobileGo('calendar')"><span class="ic">📅</span>일정</button>
     <button data-mt="exp" onclick="mobileGo('exp')"><span class="ic">🗂️</span>경험</button>
-    <button data-mt="sources" onclick="mobileGo('sources')"><span class="ic">🔗</span>수집</button>
+    <button data-mt="sources" onclick="mobileGo('sources')"><span class="ic">🔗</span>경로</button>
+    <button data-mt="history" onclick="mobileGo('history')"><span class="ic">📜</span>기록</button>
   </nav>
 
   <!-- 토스트 알림 컨테이너 -->
@@ -2583,11 +2600,41 @@ ${currentDraft}
       if (isMobileView()) mobileGo('center');   // 휴대폰: 공고를 누르면 JD 화면으로 이동
     }
 
+    async function loadCrawlHistory() {
+      const el = document.getElementById('history-list');
+      if (!supabaseClient) { el.innerHTML = '<p class="text-xs text-slate-500">로그인 후 확인할 수 있습니다.</p>'; return; }
+      el.innerHTML = '<p class="text-xs text-slate-400">불러오는 중...</p>';
+      const { data, error } = await supabaseClient.from('crawl_history').select('*').order('started_at', { ascending: false }).limit(50);
+      if (error) { el.innerHTML = `<p class="text-xs text-rose-600">기록을 불러오지 못했어요: ${escapeHtml(error.message)}</p>`; return; }
+      if (!data || !data.length) { el.innerHTML = '<p class="text-xs text-slate-500">아직 기록이 없습니다. 다음 수집부터 쌓입니다.</p>'; return; }
+      const fmt = (t) => t ? new Date(t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '-';
+      const trig = { 'github-actions': '자동/웹 실행', schedule: '예약', manual: '수동' };
+      el.innerHTML = data.map(r => {
+        const ok = r.status === 'OK';
+        const dur = (r.started_at && r.finished_at) ? Math.max(0, Math.round((new Date(r.finished_at) - new Date(r.started_at)) / 1000)) : null;
+        const cell = (label, v, cls) => `<div class="text-center"><div class="text-lg font-extrabold ${cls}">${v ?? 0}</div><div class="text-[10px] text-slate-500">${label}</div></div>`;
+        const sites = r.sites ? Object.entries(r.sites).map(([k, v]) => `${escapeHtml(k)} ${v.found ?? 0}건${v.note ? ' (' + escapeHtml(v.note) + ')' : ''}`).join(' · ') : '';
+        return `<div class="bg-white rounded-xl border border-slate-200 p-3.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+            <div class="text-xs font-bold text-slate-800">${fmt(r.started_at)} <span class="font-medium text-slate-400">· ${escapeHtml(trig[r.trigger] || r.trigger || '')}${dur !== null ? ' · ' + dur + '초' : ''}</span></div>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${ok ? '정상' : '오류'}</span>
+          </div>
+          <div class="grid grid-cols-5 gap-1">
+            ${cell('검색됨', r.discovered, 'text-slate-800')}${cell('이미 적재', r.already_loaded, 'text-slate-500')}${cell('신규 등록', r.saved, 'text-indigo-600')}${cell('스킵', r.skipped, 'text-amber-600')}${cell('오류', r.errors, 'text-rose-600')}
+          </div>
+          ${sites ? `<div class="text-[11px] text-slate-500 mt-2">${sites}</div>` : ''}
+          ${r.stopped_reason ? `<div class="text-[11px] text-amber-700 mt-1">⚠ ${escapeHtml(r.stopped_reason)}</div>` : ''}
+          ${r.message ? `<div class="text-[11px] text-rose-600 mt-1">${escapeHtml(r.message)}</div>` : ''}
+        </div>`;
+      }).join('');
+    }
+
     function switchMainTab(tab) {
       document.getElementById('view-jobs').classList.toggle('hidden', tab !== 'jobs');
       document.getElementById('view-calendar').classList.toggle('hidden', tab !== 'calendar');
       document.getElementById('view-exp').classList.toggle('hidden', tab !== 'exp');
       document.getElementById('view-sources').classList.toggle('hidden', tab !== 'sources');
+      document.getElementById('view-history').classList.toggle('hidden', tab !== 'history');
 
       const activeClass = 'px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 transition flex items-center gap-1';
       const inactiveClass = 'px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center gap-1';
@@ -2596,12 +2643,14 @@ ${currentDraft}
       document.getElementById('tab-calendar').className = tab === 'calendar' ? activeClass : inactiveClass;
       document.getElementById('tab-exp').className = tab === 'exp' ? activeClass : inactiveClass;
       document.getElementById('tab-sources').className = tab === 'sources' ? activeClass : inactiveClass;
+      document.getElementById('tab-history').className = tab === 'history' ? activeClass : inactiveClass;
 
       mobileTab = tab === 'jobs' ? (document.body.dataset.mpane || 'left') : tab;
       updateMobileNav();
       if (tab === 'calendar') renderCalendarView();
       if (tab === 'exp') renderExperiences();
       if (tab === 'sources') loadCrawlSources();
+      if (tab === 'history') loadCrawlHistory();
     }
 
     function getCurrentJob() {

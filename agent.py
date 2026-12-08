@@ -1270,6 +1270,32 @@ async def collect_job_only(url: str) -> Dict[str, Any]:
     return res
 
 
+def save_crawl_history(summary: Dict[str, Any]) -> None:
+    """수집 1회 결과(검색됨/이미 적재/신규/스킵/오류)를 Supabase crawl_history 에 기록한다."""
+    if not supabase_client:
+        return
+    try:
+        discovered = int(summary.get("discovered", 0))
+        new = int(summary.get("new", 0))
+        supabase_client.table("crawl_history").insert({
+            "trigger": summary.get("trigger"),
+            "status": summary.get("status"),
+            "started_at": summary.get("started_at"),
+            "finished_at": summary.get("finished_at"),
+            "discovered": discovered,
+            "already_loaded": max(0, discovered - new),
+            "new_found": new,
+            "saved": int(summary.get("saved", 0)),
+            "skipped": int(summary.get("skipped", 0)),
+            "errors": int(summary.get("errors", 0)),
+            "sites": summary.get("sites"),
+            "stopped_reason": summary.get("stopped_reason") or None,
+            "message": summary.get("message"),
+        }).execute()
+    except Exception as exc:
+        logger.warning("crawl_history 기록 실패 (supabase_schema.sql 의 crawl_history 생성 여부 확인): %s", exc)
+
+
 async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
     """사이트·키워드별 목록 수집 → 신규 URL 필터 → 기존 파이프라인 실행."""
     global _crawl_running, _last_crawl
@@ -1384,6 +1410,7 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
         summary["finished_at"] = datetime.now(KST).isoformat()
         _crawl_running = False
         logger.info("[crawl] done: %s", {k: v for k, v in summary.items() if k != "sites"})
+        await asyncio.to_thread(save_crawl_history, summary)
     return summary
 
 
