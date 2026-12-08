@@ -141,7 +141,7 @@ JSON 으로만 답하라:
   }
   async function runScreening() {
     if (!(state.extra.spec || '').trim()) { showToast('먼저 [내 스펙] 탭에 학력·전공·자격증·경력을 적어 주세요.', 'error'); coachTab = 'spec'; renderCoach(); return; }
-    const targets = state.jobs.filter(j => !(j.extra && j.extra.screen) && j.status !== '제출완료' && !(daysTo(j.deadline) !== null && daysTo(j.deadline) < 0) && (j.jdRaw || '').length > 80).slice(0, 40);
+    const targets = state.jobs.filter(j => !isTrashed(j) && !(j.extra && j.extra.screen) && j.status !== '제출완료' && !(daysTo(j.deadline) !== null && daysTo(j.deadline) < 0) && (j.jdRaw || '').length > 80).slice(0, 40);
     if (!targets.length) { showToast('스크리닝할 새 공고가 없어요.', 'info'); return; }
     await guard(`공고 ${targets.length}건 자격요건 확인 중...`, async () => {
       for (let i = 0; i < targets.length; i += 8) {
@@ -160,13 +160,13 @@ JSON: {"results":[{"id":"...","eligible":true,"reason":"..."}]}`;
     });
   }
   function tabRecommend() {
-    const rows = state.jobs.map(j => ({ j, s: scoreJob(j) }));
+    const rows = state.jobs.filter(j => !isTrashed(j)).map(j => ({ j, s: scoreJob(j) }));
     const top = rows.filter(r => r.s.score !== undefined).sort((a, b) => b.s.score - a.s.score).slice(0, 5);
     const bad = rows.filter(r => r.s.excluded === '자격 미달 의심');
-    const screened = state.jobs.filter(j => j.extra && j.extra.screen).length;
+    const screened = state.jobs.filter(j => !isTrashed(j) && j.extra && j.extra.screen).length;
     return `<div class="flex items-center justify-between gap-2 flex-wrap mb-3">
       <p class="text-xs text-slate-500">마감 임박 · 작성 진행도 · 경험 적합도(갭 분석)를 합쳐 오늘 쓸 공고를 골랐어요.</p>
-      <button onclick="Coach.screen()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">🧪 자격요건 스크리닝 (${screened}/${state.jobs.length})</button></div>
+      <button onclick="Coach.screen()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">🧪 자격요건 스크리닝 (${screened}/${state.jobs.filter(j => !isTrashed(j)).length})</button></div>
       <h4 class="text-sm font-extrabold mb-2">🔥 오늘 추천</h4>
       ${top.map((r, i) => `<div class="p-3 mb-2 rounded-xl border border-slate-200 bg-white flex items-center gap-3">
         <div class="text-lg font-extrabold text-indigo-600 w-6">${i + 1}</div>
@@ -442,6 +442,58 @@ JSON 만 출력: {"draft": "완성 초안"}`, { json: true });
     });
   }
 
+
+  // ===================== 휴지통 =====================
+  function trashedJobs() { return state.jobs.filter(isTrashed); }
+  function updateTrashBtn() { const b = $('btn-trash'); if (b) b.textContent = `🗑 휴지통 (${trashedJobs().length})`; }
+  function trashJob(id) {
+    const job = state.jobs.find(j => String(j.id) === String(id)); if (!job) return;
+    if (isLocked(job) && !confirm('제출 완료로 잠긴 공고예요. 그래도 휴지통으로 보낼까요?')) return;
+    ex(job).trashed = { at: getNowFullStr() };
+    runSelected.delete(String(job.id));
+    if (selectedJobId === job.id) { const nx = state.jobs.find(j => !isTrashed(j)); selectedJobId = nx ? nx.id : null; selectedQuestionIdx = 0; }
+    saveState(); renderAll();
+    showToast('🗑 휴지통으로 보냈어요. 수집 때도 다시 들어오지 않아요. (복구: 🗑 휴지통)', 'success');
+  }
+  function restoreJob(id) {
+    const job = state.jobs.find(j => String(j.id) === String(id)); if (!job) return;
+    ex(job).trashed = null; saveState(); renderAll(); renderTrash();
+    showToast('♻️ 복구했어요.', 'success');
+  }
+  async function purgeJob(id) {
+    const job = state.jobs.find(j => String(j.id) === String(id)); if (!job) return;
+    if (!confirm(`"${job.company}" 공고를 영구 삭제할까요?\n작성한 자소서와 수정 이력도 함께 지워지고 되돌릴 수 없어요.\n(같은 공고가 다시 수집되지는 않아요.)`)) return;
+    try {
+      if (supabaseClient) {
+        await supabaseClient.from('essays').delete().eq('job_id', String(job.id));
+        const r = await supabaseClient.from('jobs').delete().eq('id', String(job.id));
+        if (r.error) throw new Error(r.error.message);
+      }
+    } catch (e) { showToast('❌ 영구 삭제 실패: ' + e.message, 'error'); return; }
+    state.jobs = state.jobs.filter(j => String(j.id) !== String(id));
+    saveState(); renderAll(); renderTrash();
+    showToast('영구 삭제했어요.', 'info');
+  }
+  function renderTrash() {
+    let m = $('trash-modal');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'trash-modal';
+      m.className = 'hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-3 select-text';
+      m.onclick = e => { if (e.target === m) m.classList.add('hidden'); };
+      document.body.appendChild(m);
+    }
+    const list = trashedJobs().sort((a, b) => String(b.extra.trashed.at).localeCompare(String(a.extra.trashed.at)));
+    m.innerHTML = `<div class="bg-slate-50 rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 bg-white border-b border-slate-200"><h3 class="font-extrabold text-base">🗑 휴지통 (${list.length})</h3><button onclick="document.getElementById('trash-modal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button></div>
+      <div class="px-4 pt-3 text-[11px] text-slate-500">휴지통 공고는 목록·캘린더·오늘 추천에 나오지 않고, 자동 수집에서도 다시 들어오지 않아요.</div>
+      <div class="flex-1 overflow-y-auto p-4 space-y-2">${list.map(j => `<div class="p-3 rounded-xl border border-slate-200 bg-white">
+        <div class="font-bold text-sm">${esc(j.company)}</div><div class="text-xs text-slate-500 truncate">${esc(j.role)}${j.deadline ? ' · ~' + esc(j.deadline) : ''}</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">삭제: ${esc(j.extra.trashed.at)}</div>
+        <div class="flex gap-2 mt-2"><button onclick="Coach.restore('${esc(j.id)}')" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 text-white">♻️ 복구</button><button onclick="Coach.purge('${esc(j.id)}')" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-100 text-rose-600">영구 삭제</button></div></div>`).join('') || '<p class="text-xs text-slate-400 text-center py-8">휴지통이 비어 있어요.</p>'}</div></div>`;
+    updateTrashBtn();
+  }
+  function openTrash() { renderTrash(); $('trash-modal').classList.remove('hidden'); }
+
   // ===================== 7) 면접 준비 =====================
   async function genInterview() {
     const job = getCurrentJob(); if (!job) return;
@@ -504,7 +556,7 @@ JSON: {"score":0-100,"good":"잘한 점","improve":"보완점 (구체적으로)"
   function setResult(v) { const job = getCurrentJob(); ex(job).result = { status: v, at: getNowFullStr(), note: (ex(job).result || {}).note || '' }; saveState(); renderJobList(); renderCoach(); }
   function setResultNote(v) { const job = getCurrentJob(); const r = ex(job).result = ex(job).result || { status: '대기' }; r.note = v; saveState(); }
   function statsHtml() {
-    const done = state.jobs.filter(j => j.extra && j.extra.result && j.extra.result.status !== '대기');
+    const done = state.jobs.filter(j => !isTrashed(j) && j.extra && j.extra.result && j.extra.result.status !== '대기');
     if (!done.length) return '<p class="text-xs text-slate-400">결과를 기록하면 어떤 경험·방식이 통과했는지 여기에 쌓여요.</p>';
     const pass = (s) => ['서류합격', '면접합격', '최종합격'].includes(s);
     const tally = {}; const lens = { p: [], f: [] };
@@ -614,7 +666,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
   const _updateCharCount = updateCharCount; updateCharCount = function () { _updateCharCount.apply(this, arguments); refreshEditorBar(); };
   const _renderJobList = renderJobList;
   renderJobList = function () {
-    _renderJobList.apply(this, arguments);
+    _renderJobList.apply(this, arguments); updateTrashBtn();
     document.querySelectorAll('#job-list > div[onclick^="openJobFromList"]').forEach(el => {
       const id = (el.getAttribute('onclick').match(/'(.*?)'/) || [])[1];
       const job = state.jobs.find(j => String(j.id) === id); if (!job || !job.extra) return;
@@ -795,7 +847,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     setPrice: (m) => { const a = parseFloat($('pi-' + m).value), b = parseFloat($('po-' + m).value); if (!(a >= 0) || !(b >= 0)) { showToast('숫자로 입력해 주세요.', 'error'); return; } (state.extra.prices = state.extra.prices || {})[m] = [a, b]; saveState(); renderUsage(); },
     setFx: () => { const v = parseFloat($('fx-input').value); if (!(v > 0)) return; state.extra.fx = v; saveState(); renderUsage(); },
     open: (id) => { if (id) { openJobFromList(id); } closeCoach(); },
-    openTab: k => openCoach(k), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
+    trash: trashJob, restore: restoreJob, purge: purgeJob, openTrash, openTab: k => openCoach(k), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
     screen: runScreening, unscreen: (id) => { const j = state.jobs.find(x => String(x.id) === String(id)); if (j) { ex(j).screen = { eligible: true, reason: '수동 해제' }; saveState(); renderJobList(); renderCoach(); } },
     gap: runGap, applyGap: applyGapToPrompt,
     audit: runAudit, auditChat: auditToChat,

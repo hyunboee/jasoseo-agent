@@ -212,6 +212,7 @@
           <option value="recent">🆕 최근 등록순</option>
           <option value="default">기본 순서</option>
         </select>
+        <button id="btn-trash" onclick="Coach.openTrash()" class="w-full mt-1.5 text-xs font-semibold border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-600 hover:bg-slate-50">🗑 휴지통 (0)</button>
       </div>
       <div class="px-3 pt-2 pb-2 border-b border-slate-100 space-y-1.5">
         <input id="job-search" oninput="renderJobList()" placeholder="회사·직무 검색" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500">
@@ -1545,7 +1546,7 @@
       const el = document.getElementById('calendar-day-detail');
       if (!el) return;
       if (!selectedCalDate) { el.innerHTML = '<p class="text-xs text-slate-500">날짜를 누르면 그날 마감 공고가 여기에 표시됩니다.</p>'; return; }
-      const list = state.jobs.filter(j => j.deadline === selectedCalDate);
+      const list = state.jobs.filter(j => !isTrashed(j) && j.deadline === selectedCalDate);
       const head = `<div class="text-xs font-extrabold text-slate-800 mb-2">${selectedCalDate} 마감 (${list.length}건)</div>`;
       if (!list.length) { el.innerHTML = head + '<p class="text-xs text-slate-500">이 날 마감인 공고가 없습니다.</p>'; return; }
       el.innerHTML = head + list.map(job => {
@@ -1570,7 +1571,7 @@
 
       for (let day = 1; day <= daysInMonth; day++) {
         const dateStr = `${calendarYear}-${String(calendarMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const dayJobs = state.jobs.filter(j => j.deadline === dateStr);
+        const dayJobs = state.jobs.filter(j => !isTrashed(j) && j.deadline === dateStr);
         const isToday = dateStr === todayStr;
         const dayOfWeek = (firstDayOfWeek + day - 1) % 7;
         const numColor = dayOfWeek === 0 ? 'text-rose-600' : dayOfWeek === 6 ? 'text-sky-600' : 'text-slate-700';
@@ -1604,7 +1605,7 @@
       renderCalendarDayDetail();
 
       const upcomingEl = document.getElementById('calendar-upcoming-list');
-      const sortedJobs = [...state.jobs].sort((a, b) => (a.deadline || '').localeCompare(b.deadline || ''));
+      const sortedJobs = state.jobs.filter(j => !isTrashed(j)).sort((a, b) => (a.deadline || '').localeCompare(b.deadline || ''));
       const todayDate = new Date('2026-12-07T00:00:00');
 
       upcomingEl.innerHTML = sortedJobs.map(job => {
@@ -2666,7 +2667,7 @@ ${currentDraft}
     }
 
     function getCurrentJob() {
-      return state.jobs.find(j => j.id === selectedJobId) || state.jobs[0];
+      return state.jobs.find(j => j.id === selectedJobId && !isTrashed(j)) || state.jobs.find(j => !isTrashed(j));
     }
 
     function getCurrentQuestion() {
@@ -2677,10 +2678,11 @@ ${currentDraft}
     let runSelected = new Set();
     let isRunningBatch = false;
 
+    function isTrashed(j) { return !!(j && j.extra && j.extra.trashed); }
     function visibleJobs() {
       const filter = document.getElementById('status-filter').value;
       const kw = (document.getElementById('job-search')?.value || '').trim().toLowerCase();
-      const list = state.jobs.filter(j =>
+      const list = state.jobs.filter(j => !isTrashed(j) &&
         (filter === 'ALL' || j.status === filter) &&
         (!kw || (j.company + ' ' + j.role).toLowerCase().includes(kw)));
       const mode = state.jobSort || 'deadline';
@@ -2710,7 +2712,7 @@ ${currentDraft}
       const sortEl = document.getElementById('job-sort');
       if (sortEl && sortEl.value !== (state.jobSort || 'deadline')) sortEl.value = state.jobSort || 'deadline';
       const filtered = visibleJobs();
-      const validIds = new Set(state.jobs.map(j => String(j.id)));
+      const validIds = new Set(state.jobs.filter(j => !isTrashed(j)).map(j => String(j.id)));
       runSelected.forEach(id => { if (!validIds.has(id)) runSelected.delete(id); });
       document.getElementById('job-count').textContent = `${filtered.length}건`;
 
@@ -2730,7 +2732,7 @@ ${currentDraft}
                 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeColor}">${escapeHtml(job.status)}</span>
                 ${hasEssay ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">✨ 특화</span>' : ''}
               </div>
-              <span class="text-[10px] font-semibold text-slate-400">${job.deadline ? '~' + escapeHtml(job.deadline) : ''}</span>
+              <span class="flex items-center gap-1.5"><span class="text-[10px] font-semibold text-slate-400">${job.deadline ? '~' + escapeHtml(job.deadline) : ''}</span><button onclick="event.stopPropagation(); Coach.trash('${job.id}')" title="휴지통으로" class="text-[12px] leading-none text-slate-300 hover:text-rose-500 px-0.5">🗑</button></span>
             </div>
             <h3 class="font-bold text-sm text-slate-900">${escapeHtml(job.company)}</h3>
             <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(job.role)}</p>
