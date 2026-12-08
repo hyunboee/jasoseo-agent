@@ -292,10 +292,10 @@ hr 은 인성·조직적합·동기 중심, manager 는 직무 전문성·실무
   }
 
   // ===================== 6) 경험 인터뷰 =====================
-  let iv = { msgs: [], star: null, seed: '' };
-  async function ivSend(forceDone) {
+  let iv = { msgs: [], star: null, seed: '', seedId: '' };
+  async function ivSend(forceDone, auto) {
     const inp = $('iv-input'); const text = inp ? inp.value.trim() : '';
-    if (!forceDone && !text) return;
+    if (!forceDone && !auto && !text) return;
     if (text) { iv.msgs.push({ r: 'user', t: text }); if (inp) inp.value = ''; }
     renderCoach();
     await guard('질문을 만드는 중...', async () => {
@@ -318,24 +318,26 @@ done=true 일 때 star: {"title":"한 줄 제목","s":"상황·과제","a":"본�
     const sel = $('iv-seed'), topic = $('iv-topic');
     let seed = topic.value.trim();
     if (sel.value) { const e = state.experiences.find(x => String(x.id) === sel.value); if (e) seed = `기존 경험 보강: ${e.title}\n상황:${e.s}\n행동:${e.a}\n결과:${e.r}`; }
-    iv = { msgs: [], star: null, seed };
+    iv = { msgs: [], star: null, seed, seedId: sel.value || '' };
     iv.msgs.push({ r: 'user', t: seed ? `이 주제로 경험을 정리하고 싶어요: ${seed}` : '자소서에 쓸 만한 경험을 같이 찾아주세요.' });
-    renderCoach(); ivSend(false);
+    renderCoach(); ivSend(false, true);
   }
   function ivSave() {
     if (!iv.star) return;
-    state.experiences.push({ id: 'exp-' + Date.now(), title: iv.star.title || '새 경험', s: iv.star.s || '', a: iv.star.a || '', r: iv.star.r || '' });
+    const old = iv.seedId && state.experiences.find(x => String(x.id) === String(iv.seedId));
+    if (old) { old.title = iv.star.title || old.title; old.s = iv.star.s || old.s; old.a = iv.star.a || old.a; old.r = iv.star.r || old.r; }
+    else state.experiences.push({ id: 'exp-' + Date.now(), title: iv.star.title || '새 경험', s: iv.star.s || '', a: iv.star.a || '', r: iv.star.r || '' });
     saveState(); try { renderExperiences(); } catch (e) {}
-    iv = { msgs: [], star: null, seed: '' }; renderCoach();
-    showToast('🗂️ 경험 창고에 저장했어요!', 'success');
+    iv = { msgs: [], star: null, seed: '', seedId: '' }; renderCoach();
+    showToast(old ? '🗂️ 기존 경험을 보강해서 덮어썼어요!' : '🗂️ 경험 창고에 저장했어요!', 'success');
   }
   function tabInterview() {
     if (!iv.msgs.length) return `<p class="text-xs text-slate-500 mb-3">AI가 질문을 하나씩 던져 경험을 구체적으로 끌어냅니다. 답한 내용만 STAR 로 정리해 경험 창고에 저장해요.</p>
-      <select id="iv-seed" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2"><option value="">새 경험 발굴</option>${(state.experiences || []).map(e => `<option value="${esc(e.id)}">기존 보강: ${esc(e.title)}</option>`).join('')}</select>
+      <select id="iv-seed" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2"><option value="">새 경험 발굴 (처음부터)</option>${(state.experiences || []).map(e => `<option value="${esc(e.id)}">기존 보강: ${esc(e.title)}</option>`).join('')}</select>
       <input id="iv-topic" placeholder="떠오르는 주제가 있으면 적기 (예: 인턴 때 SNS 운영, 팀프로젝트 갈등)" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2">
       <button onclick="Coach.ivStart()" class="text-xs font-bold px-3 py-2 rounded-lg bg-indigo-600 text-white">🎤 인터뷰 시작</button>`;
     return `<div class="space-y-2 mb-3">${iv.msgs.map(m => `<div class="${m.r === 'user' ? 'text-right' : ''}"><span class="inline-block text-xs px-3 py-2 rounded-2xl max-w-[85%] text-left whitespace-pre-wrap ${m.r === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-800'}">${esc(m.t)}</span></div>`).join('')}</div>
-      ${iv.star ? `<div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50 mb-3 text-xs space-y-1"><b>${esc(iv.star.title)}</b><div>S: ${esc(iv.star.s)}</div><div>A: ${esc(iv.star.a)}</div><div>R: ${esc(iv.star.r)}</div><button onclick="Coach.ivSave()" class="mt-2 font-bold px-3 py-1.5 rounded-lg bg-emerald-600 text-white">🗂️ 경험 창고에 저장</button></div>` :
+      ${iv.star ? `<div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50 mb-3 text-xs space-y-1"><b>${esc(iv.star.title)}</b><div>S: ${esc(iv.star.s)}</div><div>A: ${esc(iv.star.a)}</div><div>R: ${esc(iv.star.r)}</div><button onclick="Coach.ivSave()" class="mt-2 font-bold px-3 py-1.5 rounded-lg bg-emerald-600 text-white">🗂️ ${iv.seedId ? '기존 경험에 덮어쓰기' : '경험 창고에 저장'}</button></div>` :
       `<div class="flex gap-2"><textarea id="iv-input" rows="2" placeholder="답변을 입력하세요" class="flex-1 text-xs border border-slate-300 rounded-lg p-2"></textarea><div class="flex flex-col gap-1"><button onclick="Coach.ivSend()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">전송</button><button onclick="Coach.ivDone()" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-200">지금까지로 정리</button></div></div>`}
       <button onclick="Coach.ivReset()" class="mt-2 text-[11px] text-slate-400 underline">처음부터 다시</button>`;
   }
@@ -566,7 +568,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     audit: runAudit, auditChat: auditToChat,
     lib: (v) => { libQuery = v; const l = libEntries(); const qy = norm(v); const f = qy ? l.filter(o => norm(o.q.question + o.t + o.j.company).includes(qy)) : l; f.sort((a, b) => b.sim - a.sim || (b.sub - a.sub)); $('lib-list').innerHTML = libList(f); },
     useLib,
-    ivStart, ivSend: () => ivSend(false), ivDone: () => ivSend(true), ivSave, ivReset: () => { iv = { msgs: [], star: null, seed: '' }; renderCoach(); },
+    ivStart, ivSend: () => ivSend(false), ivDone: () => ivSend(true), ivSave, ivReset: () => { iv = { msgs: [], star: null, seed: '', seedId: '' }; renderCoach(); },
     genIv: genInterview, fbIv: feedbackInterview,
     lock: lockJob, unlock: unlockJob, result: setResult, note: setResultNote,
     style: learnStyle, applyStyle, rmStyle: removeStyle,
