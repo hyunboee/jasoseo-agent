@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - index.html
+      - coach.js
       - config.js
       - .github/workflows/pages.yml
   workflow_dispatch: {}
@@ -31,7 +32,7 @@ jobs:
       - name: Prepare site
         run: |
           mkdir site
-          cp index.html config.js site/
+          cp index.html config.js coach.js site/
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

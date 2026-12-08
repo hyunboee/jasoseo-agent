@@ -1,0 +1,578 @@
+// 🎯 코치: 갭 분석 · 공고 추천 · 경험 인터뷰 · 문항 라이브러리 · 중복 경고 · 정밀 점검 · 문체 학습 · 제출/결과 · 면접 준비
+// index.html 의 전역(state, geminiCall, getCurrentJob 등)을 그대로 사용합니다.
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => escapeHtml(String(s ?? ''));
+  const hasKey = () => !!(state.apiKey && state.apiKey.trim().length > 10);
+
+  state.extra = state.extra || {};
+  function ex(job) { job.extra = job.extra || {}; return job.extra; }
+
+  async function ai(prompt, opts) {
+    if (!hasKey()) { showToast('🔑 먼저 [API 연결]에서 Gemini 키를 입력해 주세요.', 'error'); throw new Error('no-key'); }
+    return geminiCall(prompt, opts || {});
+  }
+  function busy(msg) { const el = $('coach-busy'); if (el) { el.textContent = msg || ''; el.classList.toggle('hidden', !msg); } }
+  async function guard(msg, fn) {
+    busy('⏳ ' + msg);
+    try { await fn(); } catch (e) { if (e.message !== 'no-key') showToast('❌ ' + e.message, 'error'); }
+    finally { busy(''); }
+  }
+
+  function jdText(job) { try { return String(trimJdNoise(job.jdRaw || '')).slice(0, 7000); } catch (e) { return String(job.jdRaw || '').slice(0, 7000); } }
+  function expsText() {
+    return (state.experiences || []).map(e => `[${e.id}] ${e.title}\n상황:${e.s}\n행동:${e.a}\n결과:${e.r}`).join('\n\n');
+  }
+  function draftOf(q) { return (q.versions && q.versions.length) ? (q.versions[q.versions.length - 1].text || '') : ''; }
+  function daysTo(d) {
+    if (!d) return null;
+    const t = new Date(d + 'T00:00:00'); if (isNaN(t)) return null;
+    const n = new Date(); n.setHours(0, 0, 0, 0);
+    return Math.round((t - n) / 864e5);
+  }
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+  function shingles(s, n = 8) { const t = norm(s); const set = new Set(); for (let i = 0; i + n <= t.length; i++) set.add(t.slice(i, i + n)); return set; }
+  function overlap(a, b) {
+    if (!a.size || !b.size) return 0;
+    let c = 0; const [s, l] = a.size < b.size ? [a, b] : [b, a];
+    s.forEach(x => { if (l.has(x)) c++; });
+    return c / s.size;
+  }
+  function isLocked(job) { return !!(job && job.extra && job.extra.submitted); }
+
+  // ===================== 1) 갭 분석 + 키워드 =====================
+  function gapPct(gap) {
+    if (!gap || !Array.isArray(gap.requirements) || !gap.requirements.length) return null;
+    const w = { '상': 3, '중': 2, '하': 1 }, sc = { '충족': 1, '부분': 0.5, '부족': 0 };
+    let tot = 0, got = 0;
+    gap.requirements.forEach(r => { const x = w[r.importance] || 2; tot += x; got += x * (sc[r.status] ?? 0); });
+    return tot ? Math.round(got / tot * 100) : null;
+  }
+  async function runGap() {
+    const job = getCurrentJob(); if (!job) return;
+    await guard('JD와 내 경험을 비교하는 중...', async () => {
+      const prompt = `너는 채용 컨설턴트다. 아래 채용공고(JD)에서 지원자에게 요구되는 핵심 역량·자격을 6~10개 뽑고, 지원자의 경험창고와 비교해 증거가 있는지 판단하라.
+[회사] ${job.company} / [직무] ${job.role}
+[JD]
+${jdText(job)}
+[지원자 스펙 요약]
+${state.extra.spec || '(미입력)'}
+[경험창고]
+${expsText() || '(없음)'}
+
+JSON 으로만 답하라:
+{"requirements":[{"item":"요구 역량(짧게)","importance":"상|중|하","status":"충족|부분|부족","expId":"가장 맞는 경험 id 또는 null","evidence":"어떤 경험의 어떤 부분이 근거인지 한 줄(없으면 빈 문자열)","tip":"자소서에서 어떻게 보여줄지/부족하면 무엇을 보완할지 한 줄"}],
+"keywords":["JD 핵심 키워드 8~12개(자소서 본문에 자연스럽게 들어가야 할 단어)"],
+"summary":"전체 한두 문장 전략"}
+없는 경험을 지어내지 말고, 근거가 없으면 status 를 부족으로 하라.`;
+      const r = await ai(prompt);
+      ex(job).gap = { ...r, at: getNowFullStr() };
+      saveState(); renderCoach(); refreshEditorBar();
+    });
+  }
+  function applyGapToPrompt() {
+    const job = getCurrentJob(); const g = ex(job).gap; if (!g) return;
+    const lines = (g.requirements || []).map(r => `- ${r.item}(${r.importance}) → ${r.status}${r.expId ? ' / 추천 경험:' + r.expId : ''}${r.tip ? ' / ' + r.tip : ''}`).join('\n');
+    const block = `[갭 분석 전략]\n${g.summary || ''}\n${lines}\n반드시 반영할 키워드: ${(g.keywords || []).join(', ')}\n[/갭 분석 전략]`;
+    let sp = job.specializedPrompt || '';
+    sp = sp.replace(/\[갭 분석 전략\][\s\S]*?\[\/갭 분석 전략\]/g, '').trim();
+    job.specializedPrompt = (sp ? sp + '\n\n' : '') + block;
+    saveState(); showToast('✅ 갭 분석 전략을 이 공고의 특화 지침에 넣었어요. 이후 RUN·채팅에 반영됩니다.', 'success');
+  }
+  function keywordCoverage(job, text) {
+    const kws = (job.extra && job.extra.gap && job.extra.gap.keywords) || [];
+    const t = norm(text);
+    return kws.map(k => ({ k, ok: t.includes(norm(k)) }));
+  }
+
+  // ===================== 에디터 바: 키워드·중복·잠금 =====================
+  function dupWarnings(job) {
+    const qs = (job.questions || []).filter(q => draftOf(q).trim().length > 60);
+    const out = [];
+    for (let i = 0; i < qs.length; i++) for (let j = i + 1; j < qs.length; j++) {
+      const a = qs[i], b = qs[j];
+      const o = overlap(shingles(draftOf(a)), shingles(draftOf(b)));
+      const same = a.matchedExp && b.matchedExp && a.matchedExp === b.matchedExp;
+      if (o > 0.12 || same) out.push(`${a.title} ↔ ${b.title}: ${same ? '같은 경험(' + a.matchedExp + ') 배정' : ''}${same && o > 0.12 ? ' · ' : ''}${o > 0.12 ? '문장 ' + Math.round(o * 100) + '% 겹침' : ''}`);
+    }
+    return out;
+  }
+  function refreshEditorBar() {
+    const ta = $('essay-textarea'); if (!ta) return;
+    let bar = $('coach-editor-bar');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'coach-editor-bar'; bar.className = 'mb-2 space-y-1.5'; ta.parentNode.insertBefore(bar, ta); }
+    const job = getCurrentJob(); const q = job && getCurrentQuestion && getCurrentQuestion();
+    if (!job || !q) { bar.innerHTML = ''; return; }
+    const locked = isLocked(job);
+    ta.disabled = locked; const ci = $('chat-input'); if (ci) ci.disabled = locked;
+    let h = '';
+    if (locked) h += `<div class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">🔒 제출본으로 잠겨 있어요 (${esc(job.extra.submitted.at)}). 고치려면 🎯코치 → 제출·결과에서 잠금을 해제하세요.</div>`;
+    const cov = keywordCoverage(job, ta.value);
+    if (cov.length) {
+      const hit = cov.filter(c => c.ok).length;
+      h += `<div class="flex flex-wrap items-center gap-1"><span class="text-[10px] font-bold text-slate-500">키워드 ${hit}/${cov.length}</span>${cov.map(c => `<span class="text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${c.ok ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400 line-through'}">${esc(c.k)}</span>`).join('')}</div>`;
+    }
+    const dups = dupWarnings(job);
+    if (dups.length) h += `<div class="text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">⚠ 같은 경험이 반복돼요<br>${dups.map(esc).join('<br>')}</div>`;
+    bar.innerHTML = h;
+  }
+
+  // ===================== 2) 오늘 쓸 공고 추천 + 스크리닝 =====================
+  function scoreJob(job) {
+    const e = job.extra || {};
+    if (job.status === '제출완료' || e.submitted) return { excluded: '제출 완료' };
+    const dd = daysTo(job.deadline);
+    if (dd !== null && dd < 0) return { excluded: '마감 지남' };
+    if (e.screen && e.screen.eligible === false) return { excluded: '자격 미달 의심', note: e.screen.reason };
+    let s = 0; const why = [];
+    if (dd === null) { s += 5; why.push('마감일 미정'); }
+    else if (dd <= 3) { s += 40; why.push(`마감 D-${dd}`); }
+    else if (dd <= 7) { s += 30; why.push(`마감 D-${dd}`); }
+    else if (dd <= 14) { s += 20; why.push(`마감 D-${dd}`); }
+    else { s += 10; why.push(`마감 D-${dd}`); }
+    const drafted = (job.questions || []).some(q => draftOf(q).trim().length > 30);
+    if (job.status === '수정중') { s += 20; why.push('작성 중이라 마무리하기 좋음'); }
+    else if (drafted) { s += 10; why.push('초안 있음'); }
+    const gp = gapPct(e.gap);
+    if (gp !== null) { s += Math.round(gp * 0.3); why.push(`경험 적합도 ${gp}%`); }
+    else why.push('갭 분석 전');
+    return { score: s, why };
+  }
+  async function runScreening() {
+    if (!(state.extra.spec || '').trim()) { showToast('먼저 [내 스펙] 탭에 학력·전공·자격증·경력을 적어 주세요.', 'error'); coachTab = 'spec'; renderCoach(); return; }
+    const targets = state.jobs.filter(j => !(j.extra && j.extra.screen) && j.status !== '제출완료' && !(daysTo(j.deadline) !== null && daysTo(j.deadline) < 0) && (j.jdRaw || '').length > 80).slice(0, 40);
+    if (!targets.length) { showToast('스크리닝할 새 공고가 없어요.', 'info'); return; }
+    await guard(`공고 ${targets.length}건 자격요건 확인 중...`, async () => {
+      for (let i = 0; i < targets.length; i += 8) {
+        const chunk = targets.slice(i, i + 8);
+        const prompt = `지원자 스펙:\n${state.extra.spec}\n\n아래 각 공고의 JD 에 명시된 '필수' 자격요건(학력·전공·경력 연차·필수 자격증·어학·병역 등) 중, 지원자 스펙이 명백히 못 미치는 것이 있을 때만 eligible=false 로 하라. 우대사항이거나 불확실하면 true. 이유는 한 줄.
+${chunk.map(j => `### id=${j.id} / ${j.company} / ${j.role}\n${jdText(j).slice(0, 1500)}`).join('\n\n')}
+JSON: {"results":[{"id":"...","eligible":true,"reason":"..."}]}`;
+        const r = await ai(prompt);
+        (r.results || []).forEach(x => {
+          const job = state.jobs.find(j => String(j.id) === String(x.id));
+          if (job) ex(job).screen = { eligible: x.eligible !== false, reason: x.reason || '', at: getNowFullStr() };
+        });
+        saveState();
+      }
+      renderJobList(); renderCoach();
+    });
+  }
+  function tabRecommend() {
+    const rows = state.jobs.map(j => ({ j, s: scoreJob(j) }));
+    const top = rows.filter(r => r.s.score !== undefined).sort((a, b) => b.s.score - a.s.score).slice(0, 5);
+    const bad = rows.filter(r => r.s.excluded === '자격 미달 의심');
+    const screened = state.jobs.filter(j => j.extra && j.extra.screen).length;
+    return `<div class="flex items-center justify-between gap-2 flex-wrap mb-3">
+      <p class="text-xs text-slate-500">마감 임박 · 작성 진행도 · 경험 적합도(갭 분석)를 합쳐 오늘 쓸 공고를 골랐어요.</p>
+      <button onclick="Coach.screen()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">🧪 자격요건 스크리닝 (${screened}/${state.jobs.length})</button></div>
+      <h4 class="text-sm font-extrabold mb-2">🔥 오늘 추천</h4>
+      ${top.map((r, i) => `<div class="p-3 mb-2 rounded-xl border border-slate-200 bg-white flex items-center gap-3">
+        <div class="text-lg font-extrabold text-indigo-600 w-6">${i + 1}</div>
+        <div class="min-w-0 flex-1"><div class="text-sm font-bold truncate">${esc(r.j.company)} <span class="font-normal text-slate-500">· ${esc(r.j.role)}</span></div><div class="text-[11px] text-slate-500">${r.s.why.map(esc).join(' · ')}</div></div>
+        <button onclick="Coach.open('${esc(r.j.id)}')" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-900 text-white shrink-0">열기</button></div>`).join('') || '<p class="text-xs text-slate-400">추천할 공고가 없어요.</p>'}
+      ${bad.length ? `<h4 class="text-sm font-extrabold mt-4 mb-2">⚠ 자격 미달 의심 (목록에서 흐리게 표시됨)</h4>${bad.map(r => `<div class="text-xs p-2 mb-1 rounded-lg bg-slate-50 border border-slate-200"><b>${esc(r.j.company)}</b> · ${esc(r.j.role)}<br><span class="text-slate-500">${esc(r.s.note)}</span> <button onclick="Coach.unscreen('${esc(r.j.id)}')" class="text-indigo-600 underline ml-1">그래도 지원</button></div>`).join('')}` : ''}`;
+  }
+
+  // ===================== 3) 갭 분석 탭 =====================
+  function tabGap() {
+    const job = getCurrentJob(); if (!job) return '<p class="text-xs text-slate-400">공고를 먼저 선택하세요.</p>';
+    const g = (job.extra || {}).gap;
+    const head = `<div class="flex items-center justify-between gap-2 flex-wrap mb-3"><p class="text-xs text-slate-500"><b>${esc(job.company)} · ${esc(job.role)}</b> 의 요구 역량과 내 경험을 비교합니다.</p>
+      <button onclick="Coach.gap()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">${g ? '다시 분석' : '🔍 분석 실행'}</button></div>`;
+    if (!g) return head + '<p class="text-xs text-slate-400">아직 분석 전이에요.</p>';
+    const pc = gapPct(g); const col = { '충족': 'bg-emerald-100 text-emerald-700', '부분': 'bg-amber-100 text-amber-800', '부족': 'bg-rose-100 text-rose-700' };
+    return head + `<div class="p-3 rounded-xl bg-indigo-50 border border-indigo-100 mb-3"><div class="text-sm font-extrabold">경험 적합도 ${pc ?? '-'}%</div><div class="text-xs text-slate-600 mt-1">${esc(g.summary)}</div></div>
+      <div class="space-y-1.5">${(g.requirements || []).map(r => `<div class="p-2.5 rounded-xl border border-slate-200 bg-white"><div class="flex items-center gap-2"><span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${col[r.status] || ''}">${esc(r.status)}</span><span class="text-sm font-bold">${esc(r.item)}</span><span class="text-[10px] text-slate-400">중요도 ${esc(r.importance)}</span></div>
+        ${r.evidence ? `<div class="text-xs text-slate-600 mt-1">근거: ${esc(r.evidence)}</div>` : ''}<div class="text-xs text-indigo-700 mt-0.5">💡 ${esc(r.tip)}</div></div>`).join('')}</div>
+      <div class="mt-3"><div class="text-xs font-bold mb-1">핵심 키워드</div><div class="flex flex-wrap gap-1">${(g.keywords || []).map(k => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 font-semibold">${esc(k)}</span>`).join('')}</div>
+      <button onclick="Coach.applyGap()" class="mt-3 text-xs font-bold px-3 py-2 rounded-lg bg-slate-900 text-white">이 전략을 특화 지침에 반영</button>
+      <p class="text-[11px] text-slate-400 mt-1">자소서 편집 화면 위에 키워드 반영 여부가 칩으로 표시됩니다.</p></div>`;
+  }
+
+  // ===================== 4) 정밀 점검 =====================
+  const BLIND = [
+    [/[가-힣A-Za-z]{1,12}(대학교|대학원|대학|고등학교|고교|중학교)/g, '학교명'],
+    [/(아버지|어머니|부모님|아버님|어머님|할아버지|할머니|조부모|가정환경)/g, '가족 언급'],
+    [/(서울|부산|대구|인천|광주|대전|울산|경기|강원|충북|충남|전북|전남|경북|경남|제주)\s*(출신|에서 (태어|자랐|성장))/g, '출신지'],
+    [/(만\s?)?\d{2}\s?세|여성으로서|남성으로서|나이/g, '나이·성별']
+  ];
+  function blindHits(text) {
+    const out = [];
+    BLIND.forEach(([re, label]) => { const m = String(text).match(re); if (m) out.push(`${label}: ${[...new Set(m)].slice(0, 4).join(', ')}`); });
+    return out;
+  }
+  let lastAudit = null;
+  async function runAudit() {
+    const job = getCurrentJob(), q = getCurrentQuestion && getCurrentQuestion(); if (!job || !q) return;
+    const text = $('essay-textarea').value.trim(); if (text.length < 50) { showToast('점검할 본문이 너무 짧아요.', 'error'); return; }
+    await guard('인사담당자·팀장 관점으로 점검하는 중...', async () => {
+      const prompt = `다음은 ${job.company} ${job.role} 지원 자소서 문항 답변이다.
+[문항] ${q.question}
+[글자수 제한] ${q.limit}자
+[JD 요약] ${jdText(job).slice(0, 2500)}
+[답변]
+${text}
+
+두 면접관 관점으로 엄격히 평가하고 JSON 으로만 답하라.
+{"hr":{"score":0-100,"good":"잘한 점 한 줄","bad":"감점 요인 한 줄","fix":"고칠 방향 한 줄"},
+"manager":{"score":0-100,"good":"","bad":"","fix":""},
+"ai_like":[{"sentence":"AI가 쓴 듯 상투적이거나 부자연스러운 문장 원문 그대로","why":"이유","rewrite":"사람이 쓴 듯한 대체안"}],
+"spelling":[{"wrong":"틀린 표현","right":"올바른 표현","why":"짧은 이유"}]}
+hr 은 인성·조직적합·동기 중심, manager 는 직무 전문성·실무 적용 가능성·구체성 중심이다. ai_like 는 최대 5개, spelling 은 최대 8개, 없으면 빈 배열.`;
+      lastAudit = await ai(prompt); lastAudit._blind = blindHits(text); lastAudit._qid = q.id;
+      renderCoach();
+    });
+  }
+  function auditToChat() {
+    if (!lastAudit) return;
+    const a = lastAudit; const parts = [];
+    if (a.hr?.fix) parts.push('인사담당자 관점: ' + a.hr.fix);
+    if (a.manager?.fix) parts.push('현업 팀장 관점: ' + a.manager.fix);
+    (a.ai_like || []).forEach(x => parts.push(`"${x.sentence}" 문장을 자연스럽게 고쳐줘 (예: ${x.rewrite})`));
+    (a.spelling || []).forEach(x => parts.push(`"${x.wrong}" → "${x.right}"`));
+    (a._blind || []).forEach(x => parts.push('블라인드 위반 제거: ' + x));
+    closeCoach();
+    quickChatPrompt('정밀 점검 결과를 반영해서 수정해줘. 글자수 제한은 지켜줘.\n' + parts.join('\n'));
+  }
+  function tabAudit() {
+    const job = getCurrentJob(), q = getCurrentQuestion && getCurrentQuestion();
+    if (!job || !q) return '<p class="text-xs text-slate-400">문항이 있는 공고를 선택하세요.</p>';
+    const head = `<div class="flex items-center justify-between gap-2 flex-wrap mb-3"><p class="text-xs text-slate-500">현재 문항 <b>${esc(q.title)}</b> 을 두 관점 + AI티 + 블라인드 + 맞춤법으로 점검합니다.</p><button onclick="Coach.audit()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">🔬 정밀 점검</button></div>`;
+    const blindNow = blindHits($('essay-textarea').value);
+    const blindHtml = `<div class="p-2.5 rounded-xl border ${blindNow.length ? 'border-rose-200 bg-rose-50' : 'border-emerald-200 bg-emerald-50'} text-xs mb-3">${blindNow.length ? '🚫 블라인드 위반 의심<br>' + blindNow.map(esc).join('<br>') : '✅ 블라인드 위반 의심 표현 없음 (학교·가족·출신지·나이)'}</div>`;
+    if (!lastAudit || lastAudit._qid !== q.id) return head + blindHtml + '<p class="text-xs text-slate-400">AI 점검은 아직 실행 전이에요.</p>';
+    const a = lastAudit;
+    const card = (t, o) => `<div class="p-3 rounded-xl border border-slate-200 bg-white"><div class="flex items-center justify-between"><b class="text-sm">${t}</b><span class="text-lg font-extrabold text-indigo-600">${esc(o?.score)}점</span></div><div class="text-xs mt-1">👍 ${esc(o?.good)}</div><div class="text-xs">👎 ${esc(o?.bad)}</div><div class="text-xs text-indigo-700">🔧 ${esc(o?.fix)}</div></div>`;
+    return head + blindHtml + `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">${card('👔 인사담당자', a.hr)}${card('🧑‍💼 현업 팀장', a.manager)}</div>
+      <h4 class="text-xs font-extrabold mb-1">🤖 AI 티 나는 문장 (${(a.ai_like || []).length})</h4>${(a.ai_like || []).map(x => `<div class="text-xs p-2 mb-1 rounded-lg bg-slate-50 border border-slate-200">"${esc(x.sentence)}"<br><span class="text-slate-500">${esc(x.why)}</span><br><span class="text-emerald-700">→ ${esc(x.rewrite)}</span></div>`).join('') || '<p class="text-xs text-slate-400 mb-1">없음</p>'}
+      <h4 class="text-xs font-extrabold mt-3 mb-1">✏️ 맞춤법·표현 (${(a.spelling || []).length})</h4>${(a.spelling || []).map(x => `<div class="text-xs p-2 mb-1 rounded-lg bg-slate-50 border border-slate-200"><s class="text-rose-600">${esc(x.wrong)}</s> → <b class="text-emerald-700">${esc(x.right)}</b> <span class="text-slate-500">${esc(x.why)}</span></div>`).join('') || '<p class="text-xs text-slate-400">없음</p>'}
+      <button onclick="Coach.auditChat()" class="mt-3 text-xs font-bold px-3 py-2 rounded-lg bg-slate-900 text-white">이 지적을 반영해 채팅으로 수정 요청</button>`;
+  }
+
+  // ===================== 5) 문항 라이브러리 =====================
+  let libQuery = '';
+  function libEntries() {
+    const cur = getCurrentQuestion && getCurrentQuestion(); const curJob = getCurrentJob();
+    const out = [];
+    state.jobs.forEach(j => (j.questions || []).forEach(q => {
+      const t = draftOf(q); if (t.trim().length < 80 || (cur && q.id === cur.id)) return;
+      out.push({ j, q, t, sub: !!(j.extra && j.extra.submitted), same: curJob && j.id === curJob.id });
+    }));
+    const base = cur ? shingles(cur.question, 2) : new Set();
+    out.forEach(o => { o.sim = overlap(base, shingles(o.q.question, 2)); });
+    return out;
+  }
+  function tabLibrary() {
+    const cur = getCurrentQuestion && getCurrentQuestion();
+    let list = libEntries();
+    const qy = norm(libQuery);
+    if (qy) list = list.filter(o => norm(o.q.question + o.t + o.j.company).includes(qy));
+    list.sort((a, b) => b.sim - a.sim || (b.sub - a.sub));
+    return `<div class="mb-3"><p class="text-xs text-slate-500 mb-2">이전에 쓴 답변을 찾아 현재 문항(${cur ? esc(cur.title) : '없음'})의 시작점으로 가져옵니다. 비슷한 문항이 위에 나와요.</p>
+      <input value="${esc(libQuery)}" oninput="Coach.lib(this.value)" placeholder="검색 (회사, 문항, 내용)" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2"></div>
+      <div id="lib-list">${libList(list)}</div>`;
+  }
+  function libList(list) {
+    return list.slice(0, 20).map((o, i) => `<div class="p-3 mb-2 rounded-xl border border-slate-200 bg-white">
+      <div class="flex items-center gap-2 flex-wrap"><b class="text-xs">${esc(o.j.company)}</b><span class="text-[11px] text-slate-500">${esc(o.q.title)}</span>${o.sub ? '<span class="text-[10px] px-1.5 rounded bg-emerald-100 text-emerald-700 font-bold">제출본</span>' : ''}${o.sim > 0.3 ? `<span class="text-[10px] px-1.5 rounded bg-indigo-100 text-indigo-700 font-bold">비슷한 문항 ${Math.round(o.sim * 100)}%</span>` : ''}</div>
+      <div class="text-[11px] text-slate-500 mt-1">Q. ${esc(o.q.question).slice(0, 120)}</div>
+      <div class="text-xs text-slate-700 mt-1 whitespace-pre-wrap">${esc(o.t.slice(0, 180))}${o.t.length > 180 ? '…' : ''}</div>
+      <button onclick="Coach.useLib('${esc(o.q.id)}')" class="mt-2 text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-900 text-white">현재 문항으로 가져오기</button></div>`).join('') || '<p class="text-xs text-slate-400">쓸 만한 이전 답변이 아직 없어요.</p>';
+  }
+  function useLib(qid) {
+    const job = getCurrentJob(), q = getCurrentQuestion && getCurrentQuestion(); if (!job || !q) return;
+    if (isLocked(job)) { showToast('제출본으로 잠긴 공고예요.', 'error'); return; }
+    let src = null, sj = null; state.jobs.forEach(j => (j.questions || []).forEach(x => { if (x.id === qid) { src = x; sj = j; } }));
+    if (!src) return;
+    q.versions.push({ v: q.versions.length + 1, time: getNowFullStr(), memo: `📚 라이브러리: ${sj.company} ${src.title} 불러옴`, text: draftOf(src) });
+    saveState(); closeCoach(); renderAll();
+    showToast('📚 가져왔어요. 이 회사에 맞게 채팅으로 다듬어 보세요. (히스토리에서 이전 버전 복원 가능)', 'success');
+  }
+
+  // ===================== 6) 경험 인터뷰 =====================
+  let iv = { msgs: [], star: null, seed: '' };
+  async function ivSend(forceDone) {
+    const inp = $('iv-input'); const text = inp ? inp.value.trim() : '';
+    if (!forceDone && !text) return;
+    if (text) { iv.msgs.push({ r: 'user', t: text }); if (inp) inp.value = ''; }
+    renderCoach();
+    await guard('질문을 만드는 중...', async () => {
+      const log = iv.msgs.map(m => (m.r === 'user' ? '지원자: ' : '인터뷰어: ') + m.t).join('\n');
+      const prompt = `너는 자소서용 경험 발굴 인터뷰어다. 지원자의 경험을 STAR(상황·과제·행동·결과)로 구체화한다.
+규칙: 한 번에 질문 딱 하나. 숫자·기간·역할·본인이 한 행동·갈등과 해결·결과(수치)·배운 점을 순서대로 파고든다. 이미 답한 건 다시 묻지 않는다. 지원자가 말하지 않은 사실은 절대 지어내지 않는다. 5~7번 질문 후, 또는 ${forceDone ? '지금 즉시' : '정보가 충분하면'} done=true 로 하고 star 를 정리한다.
+시작 주제: ${iv.seed || '(자유)'}
+지원자 스펙: ${state.extra.spec || '(미입력)'}
+대화:
+${log || '(시작 전)'}
+JSON: {"reply":"다음 질문 또는 마무리 멘트","done":false,"star":null}
+done=true 일 때 star: {"title":"한 줄 제목","s":"상황·과제","a":"본인이 한 행동(구체적으로)","r":"결과(수치 포함, 말한 것만)"}`;
+      const r = await ai(prompt);
+      iv.msgs.push({ r: 'ai', t: r.reply || '' });
+      if (r.done && r.star) iv.star = r.star;
+      renderCoach();
+    });
+  }
+  function ivStart() {
+    const sel = $('iv-seed'), topic = $('iv-topic');
+    let seed = topic.value.trim();
+    if (sel.value) { const e = state.experiences.find(x => String(x.id) === sel.value); if (e) seed = `기존 경험 보강: ${e.title}\n상황:${e.s}\n행동:${e.a}\n결과:${e.r}`; }
+    iv = { msgs: [], star: null, seed };
+    iv.msgs.push({ r: 'user', t: seed ? `이 주제로 경험을 정리하고 싶어요: ${seed}` : '자소서에 쓸 만한 경험을 같이 찾아주세요.' });
+    renderCoach(); ivSend(false);
+  }
+  function ivSave() {
+    if (!iv.star) return;
+    state.experiences.push({ id: 'exp-' + Date.now(), title: iv.star.title || '새 경험', s: iv.star.s || '', a: iv.star.a || '', r: iv.star.r || '' });
+    saveState(); try { renderExperiences(); } catch (e) {}
+    iv = { msgs: [], star: null, seed: '' }; renderCoach();
+    showToast('🗂️ 경험 창고에 저장했어요!', 'success');
+  }
+  function tabInterview() {
+    if (!iv.msgs.length) return `<p class="text-xs text-slate-500 mb-3">AI가 질문을 하나씩 던져 경험을 구체적으로 끌어냅니다. 답한 내용만 STAR 로 정리해 경험 창고에 저장해요.</p>
+      <select id="iv-seed" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2"><option value="">새 경험 발굴</option>${(state.experiences || []).map(e => `<option value="${esc(e.id)}">기존 보강: ${esc(e.title)}</option>`).join('')}</select>
+      <input id="iv-topic" placeholder="떠오르는 주제가 있으면 적기 (예: 인턴 때 SNS 운영, 팀프로젝트 갈등)" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2">
+      <button onclick="Coach.ivStart()" class="text-xs font-bold px-3 py-2 rounded-lg bg-indigo-600 text-white">🎤 인터뷰 시작</button>`;
+    return `<div class="space-y-2 mb-3">${iv.msgs.map(m => `<div class="${m.r === 'user' ? 'text-right' : ''}"><span class="inline-block text-xs px-3 py-2 rounded-2xl max-w-[85%] text-left whitespace-pre-wrap ${m.r === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-800'}">${esc(m.t)}</span></div>`).join('')}</div>
+      ${iv.star ? `<div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50 mb-3 text-xs space-y-1"><b>${esc(iv.star.title)}</b><div>S: ${esc(iv.star.s)}</div><div>A: ${esc(iv.star.a)}</div><div>R: ${esc(iv.star.r)}</div><button onclick="Coach.ivSave()" class="mt-2 font-bold px-3 py-1.5 rounded-lg bg-emerald-600 text-white">🗂️ 경험 창고에 저장</button></div>` :
+      `<div class="flex gap-2"><textarea id="iv-input" rows="2" placeholder="답변을 입력하세요" class="flex-1 text-xs border border-slate-300 rounded-lg p-2"></textarea><div class="flex flex-col gap-1"><button onclick="Coach.ivSend()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">전송</button><button onclick="Coach.ivDone()" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-200">지금까지로 정리</button></div></div>`}
+      <button onclick="Coach.ivReset()" class="mt-2 text-[11px] text-slate-400 underline">처음부터 다시</button>`;
+  }
+
+  // ===================== 7) 면접 준비 =====================
+  async function genInterview() {
+    const job = getCurrentJob(); if (!job) return;
+    const essays = (job.questions || []).map(q => `[${q.title}] ${q.question}\n${draftOf(q)}`).join('\n\n');
+    if (essays.trim().length < 100) { showToast('먼저 자소서를 작성해 주세요.', 'error'); return; }
+    await guard('예상 면접 질문을 만드는 중...', async () => {
+      const prompt = `${job.company} ${job.role} 면접관이 되어, 아래 지원자의 자소서를 근거로 예상 면접 질문을 만들어라.
+[JD] ${jdText(job).slice(0, 3000)}
+[자소서]
+${essays.slice(0, 7000)}
+[기업 동향] ${JSON.stringify(job.research || {}).slice(0, 1500)}
+JSON: {"questions":[{"q":"질문","type":"자소서 검증|직무|인성|기업이해|압박","basedOn":"자소서의 어느 문장/경험에서 나왔는지","followups":["꼬리질문1","꼬리질문2"],"hint":"답변 시 포인트 한 줄"}]}
+총 10개. 자소서에 적힌 수치·성과·역할의 진위와 깊이를 파고드는 질문을 반드시 포함하라.`;
+      const r = await ai(prompt);
+      ex(job).interview = { questions: r.questions || [], answers: {}, at: getNowFullStr() };
+      saveState(); renderCoach();
+    });
+  }
+  async function feedbackInterview(i) {
+    const job = getCurrentJob(); const iv2 = ex(job).interview; const it = iv2.questions[i];
+    const el = $('ia-' + i); const ans = el ? el.value.trim() : '';
+    if (ans.length < 20) { showToast('답변을 조금 더 적어 주세요.', 'error'); return; }
+    await guard('답변을 평가하는 중...', async () => {
+      const prompt = `면접관으로서 지원자 답변을 평가하라. 지원 회사: ${job.company} ${job.role}
+질문: ${it.q}
+답변: ${ans}
+JSON: {"score":0-100,"good":"잘한 점","improve":"보완점 (구체적으로)","better":"더 나은 답변 구조 예시 2~3문장 (답변에 없는 사실은 지어내지 말고 [ ] 빈칸으로 표시)"}`;
+      const r = await ai(prompt);
+      iv2.answers[i] = { text: ans, fb: r }; saveState(); renderCoach();
+    });
+  }
+  function tabPrep() {
+    const job = getCurrentJob(); if (!job) return '<p class="text-xs text-slate-400">공고를 선택하세요.</p>';
+    const d = (job.extra || {}).interview;
+    const head = `<div class="flex items-center justify-between gap-2 flex-wrap mb-3"><p class="text-xs text-slate-500">제출한 자소서 · JD · 기업 동향으로 예상 질문과 꼬리질문을 만들고, 답변 연습 피드백을 받습니다.</p><button onclick="Coach.genIv()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">${d ? '질문 다시 만들기' : '🎙 예상 질문 생성'}</button></div>`;
+    if (!d) return head + '<p class="text-xs text-slate-400">아직 생성 전이에요.</p>';
+    return head + d.questions.map((it, i) => { const a = d.answers[i]; return `<div class="p-3 mb-2 rounded-xl border border-slate-200 bg-white">
+      <div class="flex items-center gap-2"><span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-900 text-white">${esc(it.type)}</span><b class="text-sm">${i + 1}. ${esc(it.q)}</b></div>
+      <div class="text-[11px] text-slate-500 mt-1">근거: ${esc(it.basedOn)} · 💡 ${esc(it.hint)}</div>
+      <div class="text-[11px] text-slate-600 mt-1">꼬리질문: ${(it.followups || []).map(esc).join(' / ')}</div>
+      <textarea id="ia-${i}" rows="3" placeholder="내 답변을 적어 보세요" class="w-full mt-2 text-xs border border-slate-300 rounded-lg p-2">${esc(a ? a.text : '')}</textarea>
+      <button onclick="Coach.fbIv(${i})" class="mt-1 text-xs font-bold px-2.5 py-1 rounded-lg bg-indigo-600 text-white">피드백 받기</button>
+      ${a ? `<div class="mt-2 text-xs p-2 rounded-lg bg-indigo-50 border border-indigo-100"><b>${esc(a.fb.score)}점</b><br>👍 ${esc(a.fb.good)}<br>🔧 ${esc(a.fb.improve)}<br><span class="text-slate-600">예시: ${esc(a.fb.better)}</span></div>` : ''}</div>`; }).join('');
+  }
+
+  // ===================== 8) 제출·결과 =====================
+  const RESULTS = ['대기', '서류합격', '서류불합격', '면접합격', '최종합격', '최종불합격'];
+  function lockJob() {
+    const job = getCurrentJob(); if (!job) return;
+    if (!(job.questions || []).length) { showToast('문항이 없어요.', 'error'); return; }
+    const snap = {}; job.questions.forEach(q => { snap[q.id] = { v: q.versions.length, text: draftOf(q), matchedExp: q.matchedExp || '' }; });
+    ex(job).submitted = { at: getNowFullStr(), snap };
+    job.status = '제출완료'; if (!ex(job).result) ex(job).result = { status: '대기', at: getNowFullStr() };
+    saveState(); renderAll(); renderCoach(); showToast('🔒 제출본으로 고정했어요.', 'success');
+  }
+  function unlockJob() {
+    const job = getCurrentJob(); if (!job) return; if (!confirm('잠금을 해제하면 다시 수정할 수 있어요. 해제할까요?')) return;
+    delete ex(job).submitted; job.status = '수정중'; saveState(); renderAll(); renderCoach();
+  }
+  function setResult(v) { const job = getCurrentJob(); ex(job).result = { status: v, at: getNowFullStr(), note: (ex(job).result || {}).note || '' }; saveState(); renderJobList(); renderCoach(); }
+  function setResultNote(v) { const job = getCurrentJob(); const r = ex(job).result = ex(job).result || { status: '대기' }; r.note = v; saveState(); }
+  function statsHtml() {
+    const done = state.jobs.filter(j => j.extra && j.extra.result && j.extra.result.status !== '대기');
+    if (!done.length) return '<p class="text-xs text-slate-400">결과를 기록하면 어떤 경험·방식이 통과했는지 여기에 쌓여요.</p>';
+    const pass = (s) => ['서류합격', '면접합격', '최종합격'].includes(s);
+    const tally = {}; const lens = { p: [], f: [] };
+    done.forEach(j => {
+      const p = pass(j.extra.result.status);
+      const snap = (j.extra.submitted && j.extra.submitted.snap) || {};
+      Object.values(snap).forEach(s => { const k = s.matchedExp || '(경험 미지정)'; tally[k] = tally[k] || { p: 0, f: 0 }; tally[k][p ? 'p' : 'f']++; (p ? lens.p : lens.f).push((s.text || '').length); });
+    });
+    const avg = (a) => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : '-';
+    const pc = done.filter(j => pass(j.extra.result.status)).length;
+    return `<div class="text-sm font-extrabold mb-2">서류 통과율 ${pc}/${done.length} (${Math.round(pc / done.length * 100)}%)</div>
+      <div class="text-xs text-slate-600 mb-2">평균 답변 길이: 통과 ${avg(lens.p)}자 · 탈락 ${avg(lens.f)}자</div>
+      <table class="w-full text-xs"><tr class="text-left text-slate-500"><th>경험</th><th>통과</th><th>탈락</th></tr>${Object.entries(tally).map(([k, v]) => `<tr class="border-t border-slate-100"><td class="py-1">${esc(k)}</td><td class="text-emerald-700 font-bold">${v.p}</td><td class="text-rose-600 font-bold">${v.f}</td></tr>`).join('')}</table>
+      <p class="text-[11px] text-slate-400 mt-2">표본이 적을 땐 참고만 하세요. 5건 이상부터 경향이 보이기 시작합니다.</p>`;
+  }
+  function tabSubmit() {
+    const job = getCurrentJob(); if (!job) return '<p class="text-xs text-slate-400">공고를 선택하세요.</p>';
+    const e = job.extra || {}; const locked = !!e.submitted; const r = e.result || { status: '대기' };
+    return `<div class="p-3 rounded-xl border border-slate-200 bg-white mb-3"><b class="text-sm">${esc(job.company)} · ${esc(job.role)}</b>
+      <div class="mt-2">${locked ? `<div class="text-xs text-emerald-700 font-bold mb-2">🔒 ${esc(e.submitted.at)} 제출본으로 고정됨</div><button onclick="Coach.unlock()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-200">잠금 해제</button>` : `<p class="text-xs text-slate-500 mb-2">제출한 버전을 고정합니다. 고정하면 상태가 '제출완료'가 되고, 실수로 수정·재생성되지 않아요.</p><button onclick="Coach.lock()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 text-white">🔒 제출본으로 잠그기</button>`}</div>
+      <div class="mt-3"><div class="text-xs font-bold mb-1">결과 기록</div><select onchange="Coach.result(this.value)" class="text-xs border border-slate-300 rounded-lg px-2 py-1.5">${RESULTS.map(x => `<option ${x === r.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
+      <input value="${esc(r.note || '')}" onchange="Coach.note(this.value)" placeholder="메모 (면접 후기, 탈락 사유 추정 등)" class="w-full mt-2 text-xs border border-slate-300 rounded-lg px-3 py-2"></div></div>
+      <h4 class="text-sm font-extrabold mb-2">📊 전체 결과 분석</h4>${statsHtml()}`;
+  }
+
+  // ===================== 9) 내 문체 학습 =====================
+  function captureEditPair(prev, cur) {
+    if (!prev || !cur || prev.length < 80 || cur.length < 80 || prev === cur) return;
+    if (overlap(shingles(prev, 6), shingles(cur, 6)) > 0.98) return;
+    const arr = state.extra.editPairs = state.extra.editPairs || [];
+    arr.push({ before: prev.slice(0, 1500), after: cur.slice(0, 1500), at: getNowFullStr() });
+    if (arr.length > 15) arr.shift();
+  }
+  const STYLE_S = '[내 문체 학습 시작]', STYLE_E = '[내 문체 학습 끝]';
+  async function learnStyle() {
+    const pairs = state.extra.editPairs || [];
+    if (pairs.length < 3) { showToast('직접 고쳐서 버전 저장한 기록이 3건 이상 필요해요. (현재 ' + pairs.length + '건)', 'error'); return; }
+    await guard('내가 고친 방식을 분석하는 중...', async () => {
+      const prompt = `아래는 AI 초안(before)을 지원자가 직접 고친 결과(after) 쌍이다. 지원자가 반복적으로 지우거나 바꾸는 표현, 선호하는 어투·문장 길이·구조·단어를 찾아 이후 AI 가 이 사람 문체로 쓰도록 하는 규칙을 만들어라.
+${pairs.slice(-8).map((p, i) => `#${i + 1}\nbefore: ${p.before}\nafter: ${p.after}`).join('\n\n')}
+JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 문장을 끊는다)", ...5~8개],"avoid":["자주 지우는 표현 단어/구 5개 이내"]}
+퍼센트 숫자는 규칙에 쓰지 마라.`;
+      const r = await ai(prompt);
+      state.extra.styleGuide = { rules: r.rules || [], avoid: r.avoid || [], at: getNowFullStr() };
+      saveState(); renderCoach();
+    });
+  }
+  function applyStyle() {
+    const g = state.extra.styleGuide; if (!g) return;
+    const block = `${STYLE_S}\n${g.rules.map(r => '- ' + r).join('\n')}${g.avoid.length ? '\n- 다음 표현은 피한다: ' + g.avoid.join(', ') : ''}\n${STYLE_E}`;
+    let gp = state.globalPrompt || '';
+    gp = gp.replace(new RegExp(STYLE_S.replace(/[[\]]/g, '\\$&') + '[\\s\\S]*?' + STYLE_E.replace(/[[\]]/g, '\\$&'), 'g'), '').trim();
+    state.globalPrompt = gp + '\n\n' + block;
+    saveState(); showToast('✅ 공통 지침에 내 문체를 반영했어요. 이후 모든 생성·수정에 적용됩니다.', 'success');
+  }
+  function removeStyle() {
+    let gp = state.globalPrompt || '';
+    gp = gp.replace(new RegExp(STYLE_S.replace(/[[\]]/g, '\\$&') + '[\\s\\S]*?' + STYLE_E.replace(/[[\]]/g, '\\$&'), 'g'), '').trim();
+    state.globalPrompt = gp; delete state.extra.styleGuide; saveState(); renderCoach(); showToast('내 문체 지침을 지웠어요.', 'info');
+  }
+  function tabStyle() {
+    const n = (state.extra.editPairs || []).length; const g = state.extra.styleGuide;
+    return `<p class="text-xs text-slate-500 mb-3">AI 초안을 직접 고쳐서 <b>버전 저장</b>할 때마다 고친 흔적이 쌓입니다(현재 ${n}건, 최대 15건). 3건 이상이면 내 문체 규칙을 뽑아 공통 지침에 자동 반영할 수 있어요.</p>
+      <button onclick="Coach.style()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">✍️ 문체 분석하기</button>
+      ${g ? `<div class="mt-3 p-3 rounded-xl border border-slate-200 bg-white text-xs space-y-1"><b>학습된 규칙 (${esc(g.at)})</b>${g.rules.map(r => `<div>• ${esc(r)}</div>`).join('')}${g.avoid.length ? `<div class="text-rose-600">피할 표현: ${g.avoid.map(esc).join(', ')}</div>` : ''}
+        <div class="pt-2 flex gap-2"><button onclick="Coach.applyStyle()" class="font-bold px-3 py-1.5 rounded-lg bg-slate-900 text-white">공통 지침에 반영</button><button onclick="Coach.rmStyle()" class="font-bold px-3 py-1.5 rounded-lg bg-slate-200">지우기</button></div></div>` : ''}`;
+  }
+
+  // ===================== 내 스펙 =====================
+  function tabSpec() {
+    return `<p class="text-xs text-slate-500 mb-2">학력·전공·학점·어학·자격증·경력·병역 등을 적어 두면 자격요건 스크리닝, 갭 분석, 경험 인터뷰에 쓰입니다. (블라인드 기준은 자소서 본문에만 적용돼요.)</p>
+      <textarea id="spec-text" rows="8" class="w-full text-xs border border-slate-300 rounded-lg p-3" placeholder="예) 학력: 4년제 졸업 예정 / 전공: 경영 / 어학: 토익 800 / 자격증: 컴활 1급 / 경력: 인턴 6개월 (마케팅)">${esc(state.extra.spec || '')}</textarea>
+      <button onclick="Coach.saveSpec()" class="mt-2 text-xs font-bold px-3 py-2 rounded-lg bg-slate-900 text-white">저장</button>`;
+  }
+
+  // ===================== 모달 / 탭 =====================
+  let coachTab = 'rec';
+  const TABS = [['rec', '🔥 오늘 추천'], ['gap', '🔍 갭 분석'], ['audit', '🔬 정밀 점검'], ['lib', '📚 문항 라이브러리'], ['iv', '🎤 경험 인터뷰'], ['prep', '🎙 면접 준비'], ['sub', '📤 제출·결과'], ['style', '✍️ 내 문체'], ['spec', '👤 내 스펙']];
+  const RENDER = { rec: tabRecommend, gap: tabGap, audit: tabAudit, lib: tabLibrary, iv: tabInterview, prep: tabPrep, sub: tabSubmit, style: tabStyle, spec: tabSpec };
+  function renderCoach() {
+    const m = $('coach-modal'); if (!m) return;
+    $('coach-tabs').innerHTML = TABS.map(([k, l]) => `<button onclick="Coach.tab('${k}')" class="shrink-0 px-3 py-2 rounded-lg text-xs font-bold ${k === coachTab ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('');
+    const body = $('coach-body'); const keep = body.scrollTop;
+    const scrollKeep = (document.activeElement && document.activeElement.id === 'lib-q');
+    body.innerHTML = RENDER[coachTab](); body.scrollTop = keep;
+  }
+  function openCoach(tab) { if (tab) coachTab = tab; $('coach-modal').classList.remove('hidden'); renderCoach(); }
+  function closeCoach() { $('coach-modal').classList.add('hidden'); }
+  function buildModal() {
+    const d = document.createElement('div');
+    d.id = 'coach-modal'; d.className = 'hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-3 select-text';
+    d.innerHTML = `<div class="bg-slate-50 rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 bg-white border-b border-slate-200"><h3 class="font-extrabold text-base">🎯 자소서 코치</h3><div class="flex items-center gap-3"><span id="coach-busy" class="hidden text-xs font-bold text-indigo-600"></span><button onclick="Coach.close()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button></div></div>
+      <div id="coach-tabs" class="flex gap-1.5 overflow-x-auto px-3 py-2 bg-white border-b border-slate-100"></div>
+      <div id="coach-body" class="flex-1 overflow-y-auto p-4"></div></div>`;
+    document.body.appendChild(d);
+    const nb = document.querySelector('button[onclick^="openNewJobModal"]');
+    if (nb) {
+      const b = document.createElement('button');
+      b.id = 'btn-coach'; b.className = 'px-3 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 shadow-sm transition';
+      b.textContent = '🎯 코치'; b.onclick = () => openCoach(); nb.parentNode.insertBefore(b, nb);
+    }
+  }
+
+  // ===================== 기존 함수 연결 (래핑) =====================
+  const _renderEditor = renderEditor; renderEditor = function () { _renderEditor.apply(this, arguments); refreshEditorBar(); };
+  const _updateCharCount = updateCharCount; updateCharCount = function () { _updateCharCount.apply(this, arguments); refreshEditorBar(); };
+  const _renderJobList = renderJobList;
+  renderJobList = function () {
+    _renderJobList.apply(this, arguments);
+    document.querySelectorAll('#job-list > div[onclick^="openJobFromList"]').forEach(el => {
+      const id = (el.getAttribute('onclick').match(/'(.*?)'/) || [])[1];
+      const job = state.jobs.find(j => String(j.id) === id); if (!job || !job.extra) return;
+      const h = el.querySelector('h3'); if (!h) return;
+      if (job.extra.screen && job.extra.screen.eligible === false) { el.style.opacity = '.5'; h.insertAdjacentHTML('beforeend', ` <span title="${esc(job.extra.screen.reason)}" class="text-[10px] font-bold text-rose-600">⚠미달?</span>`); }
+      if (job.extra.submitted) h.insertAdjacentHTML('beforeend', ' <span class="text-[10px]">🔒</span>');
+      const rs = job.extra.result && job.extra.result.status;
+      if (rs && rs !== '대기') h.insertAdjacentHTML('beforeend', ` <span class="text-[10px] font-bold ${/합격/.test(rs) && !/불/.test(rs) ? 'text-emerald-600' : 'text-rose-600'}">${esc(rs)}</span>`);
+    });
+  };
+  const _saveNewVersion = saveNewVersion;
+  saveNewVersion = function () {
+    const job = getCurrentJob(), q = getCurrentQuestion && getCurrentQuestion();
+    if (isLocked(job)) { showToast('🔒 제출본으로 잠긴 공고예요.', 'error'); return; }
+    if (q) captureEditPair(draftOf(q), $('essay-textarea').value);
+    _saveNewVersion.apply(this, arguments);
+  };
+  const _send = sendChatMessage;
+  sendChatMessage = function () { if (isLocked(getCurrentJob())) { showToast('🔒 제출본으로 잠긴 공고예요.', 'error'); return; } return _send.apply(this, arguments); };
+  const _gen = generateEssaysForJob;
+  generateEssaysForJob = function (job) { if (isLocked(job)) { return Promise.reject(new Error('제출본으로 잠긴 공고라 다시 생성하지 않아요.')); } return _gen.apply(this, arguments); };
+
+  // ===================== 동기화 (Supabase) =====================
+  const _sync = syncToSupabase;
+  syncToSupabase = async function () {
+    await _sync.apply(this, arguments);
+    if (!supabaseClient) return;
+    try {
+      await supabaseClient.from('profile').update({ extra: state.extra || {} }).eq('id', 'default');
+      for (const j of (state.jobs || [])) if (j.extra && Object.keys(j.extra).length) await supabaseClient.from('jobs').update({ extra: j.extra }).eq('id', String(j.id));
+    } catch (e) { console.warn('coach sync failed', e); }
+  };
+  const _load = loadFromSupabase;
+  loadFromSupabase = async function () {
+    await _load.apply(this, arguments);
+    if (!supabaseClient) return;
+    try {
+      const [p, js] = await Promise.all([supabaseClient.from('profile').select('extra').eq('id', 'default').maybeSingle(), supabaseClient.from('jobs').select('id,extra')]);
+      if (p.data && p.data.extra && Object.keys(p.data.extra).length) state.extra = p.data.extra;
+      (js.data || []).forEach(r => { const j = state.jobs.find(x => String(x.id) === String(r.id)); if (j && r.extra && Object.keys(r.extra).length) j.extra = r.extra; });
+      localStorage.setItem('jasoseo_workspace_v11', JSON.stringify(state));
+      renderAll();
+    } catch (e) { console.warn('coach load failed', e); }
+  };
+
+  window.Coach = {
+    open: (id) => { if (id) { openJobFromList(id); } closeCoach(); },
+    close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
+    screen: runScreening, unscreen: (id) => { const j = state.jobs.find(x => String(x.id) === String(id)); if (j) { ex(j).screen = { eligible: true, reason: '수동 해제' }; saveState(); renderJobList(); renderCoach(); } },
+    gap: runGap, applyGap: applyGapToPrompt,
+    audit: runAudit, auditChat: auditToChat,
+    lib: (v) => { libQuery = v; const l = libEntries(); const qy = norm(v); const f = qy ? l.filter(o => norm(o.q.question + o.t + o.j.company).includes(qy)) : l; f.sort((a, b) => b.sim - a.sim || (b.sub - a.sub)); $('lib-list').innerHTML = libList(f); },
+    useLib,
+    ivStart, ivSend: () => ivSend(false), ivDone: () => ivSend(true), ivSave, ivReset: () => { iv = { msgs: [], star: null, seed: '' }; renderCoach(); },
+    genIv: genInterview, fbIv: feedbackInterview,
+    lock: lockJob, unlock: unlockJob, result: setResult, note: setResultNote,
+    style: learnStyle, applyStyle, rmStyle: removeStyle,
+    saveSpec: () => { state.extra.spec = $('spec-text').value; saveState(); showToast('저장했어요.', 'success'); },
+    _t: { gapPct, scoreJob, dupWarnings, blindHits, keywordCoverage, overlap, shingles }
+  };
+
+  buildModal();
+  try { renderJobList(); refreshEditorBar(); } catch (e) {}
+})();
