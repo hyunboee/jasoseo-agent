@@ -269,16 +269,17 @@ hr 은 인성·조직적합·동기 중심, manager 는 직무 전문성·실무
     const qy = norm(libQuery);
     if (qy) list = list.filter(o => norm(o.q.question + o.t + o.j.company).includes(qy));
     list.sort((a, b) => b.sim - a.sim || (b.sub - a.sub));
-    return `<div class="mb-3"><p class="text-xs text-slate-500 mb-2">이전에 쓴 답변을 찾아 현재 문항(${cur ? esc(cur.title) : '없음'})의 시작점으로 가져옵니다. 비슷한 문항이 위에 나와요.</p>
+    return `<div class="mb-3 sticky -top-4 z-10 bg-slate-50 pt-1 pb-1"><p class="text-xs text-slate-500 mb-2">이전에 쓴 답변을 찾아 현재 문항(${cur ? esc(cur.title) : '없음'})의 시작점으로 가져옵니다. 비슷한 문항이 위에 나와요.</p>
       <input value="${esc(libQuery)}" oninput="Coach.lib(this.value)" placeholder="검색 (회사, 문항, 내용)" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2"></div>
       <div id="lib-list">${libList(list)}</div>`;
   }
   function libList(list) {
     return list.slice(0, 20).map((o, i) => `<div class="p-3 mb-2 rounded-xl border border-slate-200 bg-white">
-      <div class="flex items-center gap-2 flex-wrap"><b class="text-xs">${esc(o.j.company)}</b><span class="text-[11px] text-slate-500">${esc(o.q.title)}</span>${o.sub ? '<span class="text-[10px] px-1.5 rounded bg-emerald-100 text-emerald-700 font-bold">제출본</span>' : ''}${o.sim > 0.3 ? `<span class="text-[10px] px-1.5 rounded bg-indigo-100 text-indigo-700 font-bold">비슷한 문항 ${Math.round(o.sim * 100)}%</span>` : ''}</div>
-      <div class="text-[11px] text-slate-500 mt-1">Q. ${esc(o.q.question).slice(0, 120)}</div>
-      <div class="text-xs text-slate-700 mt-1 whitespace-pre-wrap">${esc(o.t.slice(0, 180))}${o.t.length > 180 ? '…' : ''}</div>
-      <button onclick="Coach.useLib('${esc(o.q.id)}')" class="mt-2 text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-900 text-white">현재 문항으로 가져오기</button></div>`).join('') || '<p class="text-xs text-slate-400">쓸 만한 이전 답변이 아직 없어요.</p>';
+      <div class="flex items-start gap-2">
+        <div class="min-w-0 flex-1"><div class="flex items-center gap-1.5 flex-wrap"><b class="text-xs">${esc(o.j.company)}</b><span class="text-[11px] text-slate-500">${esc(o.q.title)}</span>${o.sub ? '<span class="text-[10px] px-1.5 rounded bg-emerald-100 text-emerald-700 font-bold">제출본</span>' : ''}${o.sim > 0.3 ? `<span class="text-[10px] px-1.5 rounded bg-indigo-100 text-indigo-700 font-bold">비슷한 문항 ${Math.round(o.sim * 100)}%</span>` : ''}</div>
+        <div class="text-[11px] text-slate-500 mt-0.5 truncate">Q. ${esc(o.q.question)}</div></div>
+        <button onclick="Coach.useLib('${esc(o.q.id)}')" class="shrink-0 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-900 text-white whitespace-nowrap">가져오기</button></div>
+      <div class="text-xs text-slate-700 mt-1.5 whitespace-pre-wrap" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${esc(o.t)}</div></div>`).join('') || '<p class="text-xs text-slate-400">쓸 만한 이전 답변이 아직 없어요.</p>';
   }
   function useLib(qid) {
     const job = getCurrentJob(), q = getCurrentQuestion && getCurrentQuestion(); if (!job || !q) return;
