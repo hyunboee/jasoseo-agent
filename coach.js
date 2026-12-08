@@ -478,8 +478,8 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
   }
 
   // ===================== 모달 / 탭 =====================
-  let coachTab = 'rec';
-  const TABS = [['rec', '🔥 오늘 추천'], ['gap', '🔍 갭 분석'], ['audit', '🔬 정밀 점검'], ['lib', '📚 문항 라이브러리'], ['iv', '🎤 경험 인터뷰'], ['prep', '🎙 면접 준비'], ['sub', '📤 제출·결과'], ['style', '✍️ 내 문체'], ['spec', '👤 내 스펙']];
+  let coachTab = 'iv';
+  const TABS = [['iv', '🎤 경험 인터뷰'], ['rec', '🔥 오늘 추천'], ['gap', '🔍 갭 분석'], ['audit', '🔬 정밀 점검'], ['lib', '📚 문항 라이브러리'], ['prep', '🎙 면접 준비'], ['sub', '📤 제출·결과'], ['style', '✍️ 내 문체'], ['spec', '👤 내 스펙']];
   const RENDER = { rec: tabRecommend, gap: tabGap, audit: tabAudit, lib: tabLibrary, iv: tabInterview, prep: tabPrep, sub: tabSubmit, style: tabStyle, spec: tabSpec };
   function renderCoach() {
     const m = $('coach-modal'); if (!m) return;
