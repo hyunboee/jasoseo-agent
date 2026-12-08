@@ -1,9 +1,8 @@
 name: daily-crawl
 
 on:
-  schedule:
-    # 3시간마다 (KST 00·03·06·09·12·15·18·21시 36분 = UTC 15·18·21·00·03·06·09·12시 36분). 정각을 피해 지연을 줄임. 시각을 바꾸려면 UTC 기준으로 수정하세요.
-    - cron: "36 0,3,6,9,12,15,18,21 * * *"
+  # 예약 실행은 Supabase pg_cron(1시간마다) → Edge Function scheduled-crawl → 이 워크플로 workflow_dispatch 로 호출합니다.
+  # (GitHub 자체 schedule 은 실행이 누락되어 사용하지 않음)
   workflow_dispatch: {}   # Actions 탭에서 [Run workflow] 로 수동 실행 (처음 테스트용)
 
 concurrency:
