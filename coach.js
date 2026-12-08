@@ -333,7 +333,7 @@ done=true 일 때 star: {"title":"한 줄 제목","s":"상황·과제","a":"본�
   }
   function tabInterview() {
     if (!iv.msgs.length) return `<p class="text-xs text-slate-500 mb-3">AI가 질문을 하나씩 던져 경험을 구체적으로 끌어냅니다. 답한 내용만 STAR 로 정리해 경험 창고에 저장해요.</p>
-      <select id="iv-seed" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2"><option value="">새 경험 발굴 (처음부터)</option>${(state.experiences || []).map(e => `<option value="${esc(e.id)}">기존 보강: ${esc(e.title)}</option>`).join('')}</select>
+      <select id="iv-seed" onchange="document.getElementById('iv-topic').style.display=this.value?'none':''" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2"><option value="">새 경험 발굴 (처음부터)</option>${(state.experiences || []).map(e => `<option value="${esc(e.id)}">기존 보강: ${esc(e.title)}</option>`).join('')}</select>
       <input id="iv-topic" placeholder="떠오르는 주제가 있으면 적기 (예: 인턴 때 SNS 운영, 팀프로젝트 갈등)" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2">
       <button onclick="Coach.ivStart()" class="text-xs font-bold px-3 py-2 rounded-lg bg-indigo-600 text-white">🎤 인터뷰 시작</button>`;
     return `<div class="space-y-2 mb-3">${iv.msgs.map(m => `<div class="${m.r === 'user' ? 'text-right' : ''}"><span class="inline-block text-xs px-3 py-2 rounded-2xl max-w-[85%] text-left whitespace-pre-wrap ${m.r === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-800'}">${esc(m.t)}</span></div>`).join('')}</div>
