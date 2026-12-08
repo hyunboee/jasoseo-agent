@@ -618,8 +618,82 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     saveState(); renderExperiences(); openExpHist(id); showToast('🕒 선택한 버전으로 복원했어요. (복원 전 내용도 이력에 남아 있어요)', 'success');
   }
 
+
+  // ===================== API 사용량 / 비용 기록 =====================
+  const DEFAULT_PRICES = { 'gemini-2.5-pro': [1.25, 10], 'gemini-2.5-flash': [0.30, 2.50], 'gemini-2.5-flash-lite': [0.10, 0.40], 'gemini-3.1-flash-lite': [0.25, 1.50] };
+  function priceOf(model) { const u = (state.extra.prices || {})[model]; return u || DEFAULT_PRICES[model] || null; }
+  function fxRate() { return Number(state.extra.fx) > 0 ? Number(state.extra.fx) : 1400; }
+  function purposeOf(prompt, search) {
+    const p = prompt || '';
+    const map = [['인터뷰어', '경험 인터뷰'], ['채용 컨설턴트', '갭 분석'], ['두 면접관', '정밀 점검'], ['면접관이 되어', '면접 질문 생성'], ['면접관으로서', '면접 답변 피드백'], ['직접 고친 결과', '문체 분석'], ['수집한 텍스트', '공고 원문 분석'], ['[지원자 코멘트]', '채팅 수정'], ['평가관', '평가관 채점'], ['지원자 스펙:', '자격요건 스크리닝'], ['글자수', '자소서 작성/보정']];
+    if (search) return '기업 동향 리서치(검색)';
+    for (const [k, v] of map) if (p.includes(k)) return v;
+    return '기타 AI 호출';
+  }
+  function logUsage(url, init, data) {
+    const um = data && data.usageMetadata; if (!um) return;
+    let model = (url.match(/models\/([^:?]+)/) || [])[1] || '?'; let prompt = '', search = false;
+    try { const b = JSON.parse(init.body); prompt = (b.contents || []).map(c => (c.parts || []).map(x => x.text || '').join('')).join('\n'); search = !!(b.tools && b.tools.length); } catch (e) {}
+    const log = state.extra.usageLog = state.extra.usageLog || [];
+    log.push({ t: new Date().toISOString(), m: model, i: (um.promptTokenCount || 0) + (um.toolUsePromptTokenCount || 0), o: um.candidatesTokenCount || 0, th: um.thoughtsTokenCount || 0, p: purposeOf(prompt, search) });
+    if (log.length > 600) log.splice(0, log.length - 600);
+    saveState();
+    const m = $('api-key-modal'); if (m && !m.classList.contains('hidden')) renderUsage();
+  }
+  const _fetch = window.fetch;
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const p = _fetch.apply(this, arguments);
+    if (/generativelanguage\.googleapis\.com\/.*:generateContent/.test(url)) {
+      p.then(res => { if (res.ok) res.clone().json().then(d => logUsage(url, init || {}, d)).catch(() => {}); }).catch(() => {});
+    }
+    return p;
+  };
+  function costOf(e) { const pr = priceOf(e.m); if (!pr) return null; return (e.i * pr[0] + (e.o + e.th) * pr[1]) / 1e6; }
+  const fmtN = (n) => Number(n || 0).toLocaleString('ko-KR');
+  const fmtUsd = (v) => v === null ? '-' : '$' + (v < 0.01 && v > 0 ? v.toFixed(4) : v.toFixed(2));
+  const fmtKrw = (v) => v === null ? '-' : '₩' + fmtN(Math.round(v * fxRate()));
+  function sumOf(list) {
+    let i = 0, o = 0, th = 0, c = 0, unknown = 0;
+    list.forEach(e => { i += e.i; o += e.o; th += e.th; const x = costOf(e); if (x === null) unknown++; else c += x; });
+    return { n: list.length, i, o, th, cost: c, unknown };
+  }
+  function renderUsage() {
+    const box = $('usage-panel'); if (!box) return;
+    const log = state.extra.usageLog || [];
+    const now = Date.now(), day = 864e5;
+    const kstDay = (t) => new Date(t).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' });
+    const today = log.filter(e => kstDay(e.t) === kstDay(now));
+    const week = log.filter(e => now - new Date(e.t) < 7 * day);
+    const card = (label, list) => { const a = sumOf(list); return `<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center"><div class="text-[10px] text-slate-500 font-bold">${label}</div><div class="text-sm font-extrabold">${fmtN(a.n)}회</div><div class="text-[11px] text-slate-600">${fmtN(a.i + a.o + a.th)} 토큰</div><div class="text-[11px] font-bold text-indigo-700">${fmtUsd(a.cost)} · ${fmtKrw(a.cost)}${a.unknown ? '<span class="text-amber-600" title="단가 미설정 모델 제외">*</span>' : ''}</div></div>`; };
+    const byP = {}; log.forEach(e => { (byP[e.p] = byP[e.p] || []).push(e); });
+    const byM = {}; log.forEach(e => { (byM[e.m] = byM[e.m] || []).push(e); });
+    const models = [...new Set([...Object.keys(byM), state.geminiModel || 'gemini-3.5-flash-lite'])];
+    box.innerHTML = `<div class="mt-5 pt-4 border-t border-slate-200">
+      <div class="flex items-center justify-between mb-2"><h4 class="text-sm font-extrabold">📊 API 사용 내역 (토큰 · 예상 금액)</h4><button onclick="Coach.clearUsage()" class="text-[11px] text-slate-400 underline">기록 지우기</button></div>
+      <div class="grid grid-cols-3 gap-2 mb-3">${card('오늘', today)}${card('최근 7일', week)}${card('전체', log)}</div>
+      <p class="text-[10px] text-slate-400 mb-3">이 브라우저에서 호출한 기록만 집계돼요(최대 600건, 로그인 계정에 동기화). 금액은 Google 공개 단가 기준 추정치이며 생각 토큰은 출력 단가로 계산해요. 검색(그라운딩) 추가 요금은 포함하지 않아요. <b>실제 청구액은 Google AI Studio에서 확인하세요.</b></p>
+      <h5 class="text-xs font-bold mb-1">기능별</h5>
+      <table class="w-full text-[11px] mb-3"><tr class="text-left text-slate-400"><th>기능</th><th class="text-right">횟수</th><th class="text-right">토큰</th><th class="text-right">예상 금액</th></tr>${Object.entries(byP).sort((a, b) => sumOf(b[1]).i + sumOf(b[1]).o - sumOf(a[1]).i - sumOf(a[1]).o).map(([k, l]) => { const a = sumOf(l); return `<tr class="border-t border-slate-100"><td class="py-1">${esc(k)}</td><td class="text-right">${a.n}</td><td class="text-right">${fmtN(a.i + a.o + a.th)}</td><td class="text-right">${a.unknown === a.n ? '-' : fmtUsd(a.cost)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="text-slate-400 py-2">아직 기록이 없어요. AI 기능을 쓰면 여기에 쌓입니다.</td></tr>'}</table>
+      <h5 class="text-xs font-bold mb-1">모델별 단가 (100만 토큰당 USD, 직접 수정 가능)</h5>
+      <div class="space-y-1 mb-2">${models.map(m => { const pr = priceOf(m); const a = sumOf(byM[m] || []); return `<div class="flex items-center gap-1.5 text-[11px] flex-wrap"><span class="font-mono font-bold w-44 truncate">${esc(m)}</span>입력 <input id="pi-${esc(m)}" value="${pr ? pr[0] : ''}" placeholder="?" class="w-14 border border-slate-300 rounded px-1 py-0.5 text-center"> 출력 <input id="po-${esc(m)}" value="${pr ? pr[1] : ''}" placeholder="?" class="w-14 border border-slate-300 rounded px-1 py-0.5 text-center"><button onclick="Coach.setPrice('${esc(m)}')" class="px-2 py-0.5 rounded bg-slate-200 font-bold">저장</button><span class="text-slate-400">${a.n}회 · ${fmtN(a.i)}/${fmtN(a.o + a.th)} 토큰</span>${pr ? '' : '<span class="text-amber-600">단가 미설정</span>'}</div>`; }).join('')}</div>
+      <div class="flex items-center gap-1.5 text-[11px] mb-3">환율 1달러 = ₩<input id="fx-input" value="${fxRate()}" class="w-16 border border-slate-300 rounded px-1 py-0.5 text-center"><button onclick="Coach.setFx()" class="px-2 py-0.5 rounded bg-slate-200 font-bold">저장</button></div>
+      <h5 class="text-xs font-bold mb-1">최근 호출 30건</h5>
+      <div class="max-h-48 overflow-y-auto border border-slate-200 rounded-lg"><table class="w-full text-[10px]"><tr class="text-left text-slate-400 sticky top-0 bg-white"><th class="p-1">시각</th><th>기능</th><th>모델</th><th class="text-right">입력</th><th class="text-right">출력</th><th class="text-right pr-1">금액</th></tr>${log.slice(-30).reverse().map(e => `<tr class="border-t border-slate-100"><td class="p-1 whitespace-nowrap">${esc(new Date(e.t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }))}</td><td>${esc(e.p)}</td><td class="truncate max-w-[90px]">${esc(e.m)}</td><td class="text-right">${fmtN(e.i)}</td><td class="text-right">${fmtN(e.o + e.th)}</td><td class="text-right pr-1">${fmtUsd(costOf(e))}</td></tr>`).join('') || '<tr><td colspan="6" class="p-2 text-slate-400">기록 없음</td></tr>'}</table></div></div>`;
+  }
+  const _openApi = openApiKeyModal;
+  openApiKeyModal = function () {
+    _openApi.apply(this, arguments);
+    const inner = $('api-key-modal').firstElementChild; inner.classList.remove('max-w-lg'); inner.classList.add('max-w-2xl', 'max-h-[92vh]', 'overflow-y-auto');
+    if (!$('usage-panel')) { const d = document.createElement('div'); d.id = 'usage-panel'; inner.appendChild(d); }
+    renderUsage();
+  };
+
   window.Coach = {
     restoreExp,
+    clearUsage: () => { if (confirm('사용 기록을 모두 지울까요?')) { state.extra.usageLog = []; saveState(); renderUsage(); } },
+    setPrice: (m) => { const a = parseFloat($('pi-' + m).value), b = parseFloat($('po-' + m).value); if (!(a >= 0) || !(b >= 0)) { showToast('숫자로 입력해 주세요.', 'error'); return; } (state.extra.prices = state.extra.prices || {})[m] = [a, b]; saveState(); renderUsage(); },
+    setFx: () => { const v = parseFloat($('fx-input').value); if (!(v > 0)) return; state.extra.fx = v; saveState(); renderUsage(); },
     open: (id) => { if (id) { openJobFromList(id); } closeCoach(); },
     close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
     screen: runScreening, unscreen: (id) => { const j = state.jobs.find(x => String(x.id) === String(id)); if (j) { ex(j).screen = { eligible: true, reason: '수동 해제' }; saveState(); renderJobList(); renderCoach(); } },
