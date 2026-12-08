@@ -1322,17 +1322,24 @@ async def run_crawl(trigger: str = "manual") -> Dict[str, Any]:
                 continue
             found = 0
             for page_no in range(1, pages + 1):
-                urls, err = await discover_list_url(site_key, with_page(site_key, base_url, page_no))
+                list_url = with_page(site_key, base_url, page_no)
+                urls, err = await discover_list_url(site_key, list_url)
+                if err == "ERROR":   # 일시적 타임아웃 대비 한 번 재시도
+                    await asyncio.sleep(5)
+                    urls, err = await discover_list_url(site_key, list_url)
                 if err == "BLOCKED":
                     blocked_sites.add(site_key)
                     st["note"] = "BLOCKED (차단 감지, 이 사이트는 오늘 중단)"
                     break
                 if err == "ERROR":
                     load_failures[site_key] = load_failures.get(site_key, 0) + 1
+                    st["note"] = f"목록 {page_no}페이지 접속 실패(재시도 포함, 타임아웃 등)"
+                    summary["errors"] += 1
+                    summary["error_items"].append({"url": list_url, "reason": "목록 페이지 로드 실패(타임아웃/접속 불가)"})
                     if load_failures[site_key] >= 2:
                         blocked_sites.add(site_key)
                         st["note"] = "BLOCKED (접속 불가: 이 서버에서 연결이 계속 실패해 이번 실행에서 중단)"
-                        break
+                    break
                 new_on_page = [u for u in urls if u not in candidates]
                 found += len(new_on_page)
                 candidates.extend(new_on_page)
