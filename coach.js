@@ -114,6 +114,7 @@ JSON 으로만 답하라:
     }
     const dups = dupWarnings(job);
     if (dups.length) h += `<div class="text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">⚠ 같은 경험이 반복돼요<br>${dups.map(esc).join('<br>')}</div>`;
+    if (!locked) h += `<button onclick="Coach.openTab('regen')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">🔁 다른 경험으로 다시 쓰기</button>`;
     bar.innerHTML = h;
   }
 
@@ -292,23 +293,62 @@ hr 은 인성·조직적합·동기 중심, manager 는 직무 전문성·실무
   }
 
   // ===================== 6) 경험 인터뷰 =====================
-  let iv = { msgs: [], star: null, seed: '', seedId: '' };
+  let iv = { msgs: [], star: null, seed: '', seedId: '', files: [] };
+  let ivPending = []; // 아직 전송 전인 첨부 {name, mime, data(base64), size}
+  const IV_MAX_TOTAL = 14 * 1024 * 1024; // 요청 전체 한도(약 20MB) 안쪽으로
+  function fileToB64(f) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('파일을 읽지 못했어요')); r.readAsDataURL(f); }); }
+  async function shrinkImage(f) { // 큰 사진은 긴 변 1600px JPEG 로 줄여 용량 절약
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 600 * 1024) return null;
+    try {
+      const url = URL.createObjectURL(f); const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      const d = c.toDataURL('image/jpeg', 0.85).split(',')[1]; return { data: d, mime: 'image/jpeg', size: Math.round(d.length * 0.75) };
+    } catch (e) { return null; }
+  }
+  function ivUsedBytes() { return [...iv.files, ...ivPending].reduce((a, f) => a + f.size, 0); }
+  async function ivAttach(input) {
+    const list = Array.from(input.files || []); input.value = '';
+    for (const f of list) {
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      let mime = f.type || ({ pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic' }[ext] || '');
+      const ok = mime === 'application/pdf' || /^image\/(jpeg|png|webp|heic|heif)$/.test(mime) || /^text\//.test(mime);
+      if (!ok) { showToast(`'${f.name}'은(는) 지원하지 않는 형식이에요. PDF·사진·텍스트 파일만 가능해요. (워드/한글은 PDF로 저장 후 올려 주세요)`, 'error'); continue; }
+      if (f.size > 15 * 1024 * 1024) { showToast(`'${f.name}'은(는) 너무 커요 (15MB 이하).`, 'error'); continue; }
+      let data, size = f.size;
+      const sh = await shrinkImage(f);
+      if (sh) { data = sh.data; mime = sh.mime; size = sh.size; } else data = await fileToB64(f);
+      if (ivUsedBytes() + size > IV_MAX_TOTAL) { showToast('첨부 용량이 너무 커요. 일부를 빼고 올려 주세요.', 'error'); continue; }
+      ivPending.push({ name: f.name, mime, data, size });
+    }
+    renderCoach();
+  }
+  function ivUnattach(i) { ivPending.splice(i, 1); renderCoach(); }
+  function ivChips() {
+    return ivPending.length ? `<div class="flex flex-wrap gap-1 mb-1.5">${ivPending.map((f, i) => `<span class="inline-flex items-center gap-1 text-[11px] bg-slate-100 border border-slate-200 rounded-full px-2 py-0.5">${f.mime.startsWith('image') ? '🖼️' : '📄'} ${esc(f.name.length > 22 ? f.name.slice(0, 20) + '…' : f.name)}<button onclick="Coach.ivUnattach(${i})" class="text-slate-400 font-bold">×</button></span>`).join('')}</div>` : '';
+  }
+  function ivAttachBtn() {
+    return `<label class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 cursor-pointer">📎 파일·사진 첨부<input type="file" multiple accept="application/pdf,image/*,.txt,.md,.csv" class="hidden" onchange="Coach.ivAttach(this)"></label>`;
+  }
   async function ivSend(forceDone, auto) {
     const inp = $('iv-input'); const text = inp ? inp.value.trim() : '';
-    if (!forceDone && !auto && !text) return;
-    if (text) { iv.msgs.push({ r: 'user', t: text }); if (inp) inp.value = ''; }
+    if (!forceDone && !auto && !text && !ivPending.length) return;
+    const newFiles = ivPending; ivPending = [];
+    if (newFiles.length) { iv.files.push(...newFiles); }
+    const note = newFiles.length ? '\n' + newFiles.map(f => `📎 ${f.name}`).join('\n') : '';
+    if (text || newFiles.length) { iv.msgs.push({ r: 'user', t: (text || '(자료를 첨부했어요)') + note, att: newFiles.length }); if (inp) inp.value = ''; }
     renderCoach();
     await guard('질문을 만드는 중...', async () => {
       const log = iv.msgs.map(m => (m.r === 'user' ? '지원자: ' : '인터뷰어: ') + m.t).join('\n');
       const prompt = `너는 자소서용 경험 발굴 인터뷰어다. 지원자의 경험을 STAR(상황·과제·행동·결과)로 구체화한다.
 규칙: 한 번에 질문 딱 하나. 숫자·기간·역할·본인이 한 행동·갈등과 해결·결과(수치)·배운 점을 순서대로 파고든다. 이미 답한 건 다시 묻지 않는다. 지원자가 말하지 않은 사실은 절대 지어내지 않는다. 5~7번 질문 후, 또는 ${forceDone ? '지금 즉시' : '정보가 충분하면'} done=true 로 하고 star 를 정리한다.
 시작 주제: ${iv.seed || '(자유)'}
-지원자 스펙: ${state.extra.spec || '(미입력)'}
+${iv.files.length ? `첨부 자료(${iv.files.map(f => f.name).join(', ')})가 함께 제공된다. 자료에 적힌 내용은 지원자가 직접 낸 사실로 보고 활용하되, 자료에 없는 것은 지어내지 말고 빠진 부분(본인 역할·수치·결과)을 질문한다.\n` : ''}지원자 스펙: ${state.extra.spec || '(미입력)'}
 대화:
 ${log || '(시작 전)'}
 JSON: {"reply":"다음 질문 또는 마무리 멘트","done":false,"star":null}
 done=true 일 때 star: {"title":"한 줄 제목","s":"상황·과제","a":"본인이 한 행동(구체적으로)","r":"결과(수치 포함, 말한 것만)"}`;
-      const r = await ai(prompt);
+      const r = await ai(prompt, { files: iv.files });
       iv.msgs.push({ r: 'ai', t: r.reply || '' });
       if (r.done && r.star) iv.star = r.star;
       renderCoach();
@@ -318,8 +358,9 @@ done=true 일 때 star: {"title":"한 줄 제목","s":"상황·과제","a":"본�
     const sel = $('iv-seed'), topic = $('iv-topic');
     let seed = topic.value.trim();
     if (sel.value) { const e = state.experiences.find(x => String(x.id) === sel.value); if (e) seed = `기존 경험 보강: ${e.title}\n상황:${e.s}\n행동:${e.a}\n결과:${e.r}`; }
-    iv = { msgs: [], star: null, seed, seedId: sel.value || '' };
-    iv.msgs.push({ r: 'user', t: seed ? `이 주제로 경험을 정리하고 싶어요: ${seed}` : '자소서에 쓸 만한 경험을 같이 찾아주세요.' });
+    const startFiles = ivPending; ivPending = [];
+    iv = { msgs: [], star: null, seed, seedId: sel.value || '', files: startFiles };
+    iv.msgs.push({ r: 'user', t: (seed ? `이 주제로 경험을 정리하고 싶어요: ${seed}` : '자소서에 쓸 만한 경험을 같이 찾아주세요.') + (startFiles.length ? '\n' + startFiles.map(f => `📎 ${f.name}`).join('\n') : '') });
     renderCoach(); ivSend(false, true);
   }
   function ivSave() {
@@ -328,18 +369,76 @@ done=true 일 때 star: {"title":"한 줄 제목","s":"상황·과제","a":"본�
     if (old) { snapshotExp(old, '인터뷰 보강 전'); old.title = iv.star.title || old.title; old.s = iv.star.s || old.s; old.a = iv.star.a || old.a; old.r = iv.star.r || old.r; }
     else state.experiences.push({ id: 'exp-' + Date.now(), title: iv.star.title || '새 경험', s: iv.star.s || '', a: iv.star.a || '', r: iv.star.r || '' });
     saveState(); try { renderExperiences(); } catch (e) {}
-    iv = { msgs: [], star: null, seed: '', seedId: '' }; renderCoach();
+    iv = { msgs: [], star: null, seed: '', seedId: '', files: [] }; ivPending = []; renderCoach();
     showToast(old ? '🗂️ 기존 경험을 보강해서 덮어썼어요!' : '🗂️ 경험 창고에 저장했어요!', 'success');
   }
   function tabInterview() {
     if (!iv.msgs.length) return `<p class="text-xs text-slate-500 mb-3">AI가 질문을 하나씩 던져 경험을 구체적으로 끌어냅니다. 답한 내용만 STAR 로 정리해 경험 창고에 저장해요.</p>
       <select id="iv-seed" onchange="document.getElementById('iv-topic').style.display=this.value?'none':''" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2"><option value="">새 경험 발굴 (처음부터)</option>${(state.experiences || []).map(e => `<option value="${esc(e.id)}">기존 보강: ${esc(e.title)}</option>`).join('')}</select>
       <input id="iv-topic" placeholder="떠오르는 주제가 있으면 적기 (예: 인턴 때 SNS 운영, 팀프로젝트 갈등)" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 mb-2">
+      <div class="mb-2">${ivChips()}${ivAttachBtn()}<span class="text-[11px] text-slate-400 ml-1">활동 정리 PDF, 수상/프로젝트 사진 등 (선택)</span></div>
       <button onclick="Coach.ivStart()" class="text-xs font-bold px-3 py-2 rounded-lg bg-indigo-600 text-white">🎤 인터뷰 시작</button>`;
     return `<div class="space-y-2 mb-3">${iv.msgs.map(m => `<div class="${m.r === 'user' ? 'text-right' : ''}"><span class="inline-block text-xs px-3 py-2 rounded-2xl max-w-[85%] text-left whitespace-pre-wrap ${m.r === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-800'}">${esc(m.t)}</span></div>`).join('')}</div>
       ${iv.star ? `<div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50 mb-3 text-xs space-y-1"><b>${esc(iv.star.title)}</b><div>S: ${esc(iv.star.s)}</div><div>A: ${esc(iv.star.a)}</div><div>R: ${esc(iv.star.r)}</div><button onclick="Coach.ivSave()" class="mt-2 font-bold px-3 py-1.5 rounded-lg bg-emerald-600 text-white">🗂️ ${iv.seedId ? '기존 경험에 덮어쓰기' : '경험 창고에 저장'}</button></div>` :
-      `<div class="flex gap-2"><textarea id="iv-input" rows="2" placeholder="답변을 입력하세요" class="flex-1 text-xs border border-slate-300 rounded-lg p-2"></textarea><div class="flex flex-col gap-1"><button onclick="Coach.ivSend()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">전송</button><button onclick="Coach.ivDone()" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-200">지금까지로 정리</button></div></div>`}
+      `${ivChips()}<div class="mb-1">${ivAttachBtn()}</div><div class="flex gap-2"><textarea id="iv-input" rows="2" placeholder="답변을 입력하세요" class="flex-1 text-xs border border-slate-300 rounded-lg p-2"></textarea><div class="flex flex-col gap-1"><button onclick="Coach.ivSend()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white">전송</button><button onclick="Coach.ivDone()" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-200">지금까지로 정리</button></div></div>`}
       <button onclick="Coach.ivReset()" class="mt-2 text-[11px] text-slate-400 underline">처음부터 다시</button>`;
+  }
+
+
+  // ===================== 6-2) 경험 골라 다시 쓰기 =====================
+  let regenSel = null, regenNote = '', regenQid = '';
+  function regenInit(q) {
+    if (regenQid === q.id && regenSel) return;
+    regenQid = q.id; regenNote = '';
+    regenSel = new Set((state.experiences || []).filter(e => q.matchedExp && String(q.matchedExp).includes(e.title)).map(e => String(e.id)));
+  }
+  function tabRegen() {
+    const job = getCurrentJob(), q = getCurrentQuestion && getCurrentQuestion();
+    if (!job || !q) return '<p class="text-xs text-slate-400">먼저 공고와 문항을 선택해 주세요.</p>';
+    regenInit(q);
+    const exps = state.experiences || [];
+    if (!exps.length) return '<p class="text-xs text-slate-500">경험 창고가 비어 있어요. 🎤 경험 인터뷰로 먼저 경험을 만들어 주세요.</p>';
+    return `<p class="text-xs text-slate-500 mb-2">현재 문항 <b>${esc(q.title)}</b>을(를) 내가 고른 경험만 소재로 삼아 새 버전으로 다시 씁니다. 지금 글은 지워지지 않고 히스토리에 남아요.</p>
+      <div class="space-y-1.5 mb-3">${exps.map(e => `<label class="flex items-start gap-2 p-2.5 rounded-xl border ${regenSel.has(String(e.id)) ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 bg-white'} cursor-pointer">
+        <input type="checkbox" class="mt-0.5" ${regenSel.has(String(e.id)) ? 'checked' : ''} onchange="Coach.regenToggle('${esc(e.id)}')">
+        <div class="min-w-0"><div class="text-xs font-bold">${esc(e.title)}</div><div class="text-[11px] text-slate-500" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc((e.a || '') + ' → ' + (e.r || ''))}</div></div></label>`).join('')}</div>
+      <textarea id="regen-note" rows="2" oninput="Coach.regenNote(this.value)" placeholder="추가 요청 (선택) 예: 협업 갈등 해결을 중심으로, 수치를 앞에" class="w-full text-xs border border-slate-300 rounded-lg p-2 mb-2">${esc(regenNote)}</textarea>
+      <button onclick="Coach.regenRun()" class="text-xs font-bold px-3 py-2 rounded-lg bg-indigo-600 text-white">🔁 선택한 경험으로 새 버전 쓰기</button>`;
+  }
+  function regenToggle(id) { id = String(id); regenSel.has(id) ? regenSel.delete(id) : regenSel.add(id); renderCoach(); }
+  async function regenRun() {
+    const job = getCurrentJob(), q = getCurrentQuestion && getCurrentQuestion(); if (!job || !q) return;
+    if (isLocked(job)) { showToast('제출본으로 잠긴 공고예요.', 'error'); return; }
+    const picked = (state.experiences || []).filter(e => regenSel.has(String(e.id)));
+    if (!picked.length) { showToast('경험을 한 개 이상 골라 주세요.', 'error'); return; }
+    const limit = q.limit || 700;
+    await guard('선택한 경험으로 다시 쓰는 중...', async () => {
+      const jd = getJdDisplayText(job).text.slice(0, 14000);
+      const out = await ai(`당신은 자기소개서 작성 전문가입니다. 아래 자료를 반영해 이 문항 하나를 새로 작성하세요.
+
+[1. 채용공고 원문(JD)]
+${jd}
+
+[2. 공통 작성 지침]
+${state.globalPrompt}
+
+[3. 이 공고 특화 지침]
+${job.specializedPrompt || buildAutoSpecializedPrompt(job.company, job.role, jd)}
+
+[4. 사용할 경험 — 반드시 이 경험들만 소재로 사용 (STAR)]
+${JSON.stringify(picked.map(e => ({ title: e.title, s: e.s, a: e.a, r: e.r })))}
+
+[문항] ${q.question}
+[글자수 제한] ${limit}자 (공백 포함 ${limitRangeText()}로 작성, 절대 초과 금지)
+${regenNote.trim() ? '[추가 요청] ' + regenNote.trim() + '\n' : ''}위 경험에 없는 사실·수치는 지어내지 마세요.
+JSON 만 출력: {"draft": "완성 초안"}`, { json: true });
+      if (!out.draft) throw new Error('초안이 비어 있어요.');
+      const fr = await fitToLimit(out.draft, limit, m => busy('⏳ ' + m));
+      q.versions.push({ v: q.versions.length + 1, time: getNowFullStr(), memo: '🔁 경험 골라 재작성: ' + picked.map(e => e.title).join(', '), text: fr.text });
+      q.matchedExp = picked.map(e => e.title).join(', ');
+      saveState(); closeCoach(); renderAll();
+      showToast(fr.ok ? '🔁 새 버전으로 다시 썼어요. (히스토리에서 이전 글 복원 가능)' : `새 버전은 ${fr.len}자로 제한(${limit}자)을 넘어요. 채팅으로 줄여 달라고 요청해 주세요.`, fr.ok ? 'success' : 'error');
+    });
   }
 
   // ===================== 7) 면접 준비 =====================
@@ -482,8 +581,8 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
 
   // ===================== 모달 / 탭 =====================
   let coachTab = 'iv';
-  const TABS = [['iv', '🎤 경험 인터뷰'], ['rec', '🔥 오늘 추천'], ['gap', '🔍 갭 분석'], ['audit', '🔬 정밀 점검'], ['lib', '📚 문항 라이브러리'], ['prep', '🎙 면접 준비'], ['sub', '📤 제출·결과'], ['style', '✍️ 내 문체'], ['spec', '👤 내 스펙']];
-  const RENDER = { rec: tabRecommend, gap: tabGap, audit: tabAudit, lib: tabLibrary, iv: tabInterview, prep: tabPrep, sub: tabSubmit, style: tabStyle, spec: tabSpec };
+  const TABS = [['iv', '🎤 경험 인터뷰'], ['rec', '🔥 오늘 추천'], ['gap', '🔍 갭 분석'], ['audit', '🔬 정밀 점검'], ['lib', '📚 문항 라이브러리'], ['regen', '🔁 경험으로 다시 쓰기'], ['prep', '🎙 면접 준비'], ['sub', '📤 제출·결과'], ['style', '✍️ 내 문체'], ['spec', '👤 내 스펙']];
+  const RENDER = { rec: tabRecommend, gap: tabGap, audit: tabAudit, lib: tabLibrary, regen: tabRegen, iv: tabInterview, prep: tabPrep, sub: tabSubmit, style: tabStyle, spec: tabSpec };
   function renderCoach() {
     const m = $('coach-modal'); if (!m) return;
     $('coach-tabs').innerHTML = TABS.map(([k, l]) => `<button onclick="Coach.tab('${k}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${k === coachTab ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('');
@@ -695,13 +794,13 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     setPrice: (m) => { const a = parseFloat($('pi-' + m).value), b = parseFloat($('po-' + m).value); if (!(a >= 0) || !(b >= 0)) { showToast('숫자로 입력해 주세요.', 'error'); return; } (state.extra.prices = state.extra.prices || {})[m] = [a, b]; saveState(); renderUsage(); },
     setFx: () => { const v = parseFloat($('fx-input').value); if (!(v > 0)) return; state.extra.fx = v; saveState(); renderUsage(); },
     open: (id) => { if (id) { openJobFromList(id); } closeCoach(); },
-    close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
+    openTab: k => openCoach(k), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
     screen: runScreening, unscreen: (id) => { const j = state.jobs.find(x => String(x.id) === String(id)); if (j) { ex(j).screen = { eligible: true, reason: '수동 해제' }; saveState(); renderJobList(); renderCoach(); } },
     gap: runGap, applyGap: applyGapToPrompt,
     audit: runAudit, auditChat: auditToChat,
     lib: (v) => { libQuery = v; const l = libEntries(); const qy = norm(v); const f = qy ? l.filter(o => norm(o.q.question + o.t + o.j.company).includes(qy)) : l; f.sort((a, b) => b.sim - a.sim || (b.sub - a.sub)); $('lib-list').innerHTML = libList(f); },
     useLib,
-    ivStart, ivSend: () => ivSend(false), ivDone: () => ivSend(true), ivSave, ivReset: () => { iv = { msgs: [], star: null, seed: '', seedId: '' }; renderCoach(); },
+    ivStart, ivSend: () => ivSend(false), ivDone: () => ivSend(true), ivSave, ivAttach, ivUnattach, regenToggle, regenRun, regenNote: v => { regenNote = v; }, ivReset: () => { iv = { msgs: [], star: null, seed: '', seedId: '', files: [] }; ivPending = []; renderCoach(); },
     genIv: genInterview, fbIv: feedbackInterview,
     lock: lockJob, unlock: unlockJob, result: setResult, note: setResultNote,
     style: learnStyle, applyStyle, rmStyle: removeStyle,
