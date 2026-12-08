@@ -8,6 +8,9 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <style>
+    .cal-dots { display: none; }
+    .cal-detail { display: none; }
+
     @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
     body { font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -79,6 +82,14 @@
       #view-calendar, #view-exp, #view-sources { padding: 0.75rem !important; }
       input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select { font-size: 16px !important; }
       #job-list input[type="checkbox"] { width: 20px; height: 20px; }
+      .cal-en { display: none; }
+      #calendar-grid-days > div { min-height: 58px !important; padding: 4px !important; cursor: pointer; }
+      #calendar-grid-days .cal-pill { display: none !important; }
+      #calendar-grid-days .cal-dots { display: flex !important; }
+      #calendar-grid-days .cal-todaytxt { display: none; }
+      #calendar-grid-days > div.cal-sel { outline: 2px solid #4f46e5; outline-offset: -2px; background: #eef2ff; }
+      #calendar-grid-days .cal-scroll { max-height: none !important; overflow: visible !important; }
+      .cal-detail { display: block !important; border-top: 1px solid #e2e8f0; padding: 10px; background: #f8fafc; }
       div:has(> #version-memo-input) { flex-wrap: wrap; }
       #version-memo-input { flex: 1 1 100%; min-width: 0; }
       #pane-right, #pane-center, #pane-left { overflow-x: hidden; }
@@ -515,15 +526,16 @@
       <div class="grid grid-cols-1 lg:grid-cols-4 gap-5">
         <div class="lg:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="grid grid-cols-7 bg-slate-800 text-white text-center text-xs font-bold py-2.5">
-            <div class="text-rose-300">일 (SUN)</div>
-            <div>월 (MON)</div>
-            <div>화 (TUE)</div>
-            <div>수 (WED)</div>
-            <div>목 (THU)</div>
-            <div>금 (FRI)</div>
-            <div class="text-sky-300">토 (SAT)</div>
+            <div class="text-rose-300">일<span class="cal-en"> (SUN)</span></div>
+            <div>월<span class="cal-en"> (MON)</span></div>
+            <div>화<span class="cal-en"> (TUE)</span></div>
+            <div>수<span class="cal-en"> (WED)</span></div>
+            <div>목<span class="cal-en"> (THU)</span></div>
+            <div>금<span class="cal-en"> (FRI)</span></div>
+            <div class="text-sky-300">토<span class="cal-en"> (SAT)</span></div>
           </div>
           <div id="calendar-grid-days" class="grid grid-cols-7 divide-x divide-y divide-slate-100"></div>
+          <div id="calendar-day-detail" class="cal-detail"></div>
         </div>
 
         <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
@@ -1496,6 +1508,24 @@
       renderAll();
     }
 
+    let selectedCalDate = null;
+    function selectCalendarDay(dateStr) {
+      selectedCalDate = dateStr;
+      renderCalendarView();
+    }
+    function renderCalendarDayDetail() {
+      const el = document.getElementById('calendar-day-detail');
+      if (!el) return;
+      if (!selectedCalDate) { el.innerHTML = '<p class="text-xs text-slate-500">날짜를 누르면 그날 마감 공고가 여기에 표시됩니다.</p>'; return; }
+      const list = state.jobs.filter(j => j.deadline === selectedCalDate);
+      const head = `<div class="text-xs font-extrabold text-slate-800 mb-2">${selectedCalDate} 마감 (${list.length}건)</div>`;
+      if (!list.length) { el.innerHTML = head + '<p class="text-xs text-slate-500">이 날 마감인 공고가 없습니다.</p>'; return; }
+      el.innerHTML = head + list.map(job => {
+        const dot = job.status === '제출완료' ? 'bg-emerald-500' : job.status === '수정중' ? 'bg-amber-500' : 'bg-slate-400';
+        return `<button onclick="openJobFromCalendar('${job.id}')" class="w-full text-left flex items-start gap-2 p-2.5 mb-1.5 rounded-xl border border-slate-200 bg-white"><span class="w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${dot}"></span><span class="min-w-0 flex-1"><span class="block text-sm font-bold text-slate-900">${escapeHtml(job.company)}</span><span class="block text-xs text-slate-500">${escapeHtml(job.role || '')} · ${escapeHtml(job.status)}</span></span><span class="ml-auto text-xs font-bold text-indigo-600 shrink-0">열기 →</span></button>`;
+      }).join('');
+    }
+
     function renderCalendarView() {
       document.getElementById('calendar-month-label').textContent = `${calendarYear}년 ${calendarMonth + 1}월`;
 
@@ -1518,12 +1548,13 @@
         const numColor = dayOfWeek === 0 ? 'text-rose-600' : dayOfWeek === 6 ? 'text-sky-600' : 'text-slate-700';
 
         cellsHtml += `
-          <div class="min-h-[112px] p-2 flex flex-col gap-1 transition ${isToday ? 'bg-indigo-50/50' : 'bg-white hover:bg-slate-50/70'}">
+          <div data-date="${dateStr}" onclick="selectCalendarDay('${dateStr}')" class="min-h-[112px] p-2 flex flex-col gap-1 transition ${selectedCalDate === dateStr ? 'cal-sel' : ''} ${isToday ? 'bg-indigo-50/50' : 'bg-white hover:bg-slate-50/70'}">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold ${isToday ? 'bg-indigo-600 text-white w-5 h-5 rounded-full flex items-center justify-center' : numColor}">${day}</span>
-              ${isToday ? '<span class="text-[9px] font-extrabold text-indigo-600">TODAY</span>' : ''}
+              ${isToday ? '<span class="cal-todaytxt text-[9px] font-extrabold text-indigo-600">TODAY</span>' : ''}
             </div>
-            <div class="space-y-1 mt-0.5 overflow-y-auto max-h-[82px]">
+            <div class="cal-dots flex-wrap gap-0.5 items-center">${dayJobs.map(j => `<span class="w-2 h-2 rounded-full ${j.status === '제출완료' ? 'bg-emerald-500' : j.status === '수정중' ? 'bg-amber-500' : 'bg-slate-400'}"></span>`).join('')}${dayJobs.length > 3 ? `<span class="text-[9px] font-bold text-slate-500">${dayJobs.length}</span>` : ''}</div>
+            <div class="cal-scroll space-y-1 mt-0.5 overflow-y-auto max-h-[82px]">
               ${dayJobs.map(job => {
                 const pillStyle = job.status === '제출완료'
                   ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
@@ -1531,7 +1562,7 @@
                   ? 'bg-amber-100 text-amber-900 border-amber-300'
                   : 'bg-slate-100 text-slate-800 border-slate-300';
                 return `
-                  <button onclick="openJobFromCalendar('${job.id}')" title="${escapeHtml(job.company)} - ${escapeHtml(job.role)} (${job.status})" class="w-full text-left px-1.5 py-1 rounded border text-[10px] font-bold truncate hover:opacity-80 transition block ${pillStyle}">
+                  <button onclick="event.stopPropagation(); openJobFromCalendar('${job.id}')" title="${escapeHtml(job.company)} - ${escapeHtml(job.role)} (${job.status})" class="cal-pill w-full text-left px-1.5 py-1 rounded border text-[10px] font-bold truncate hover:opacity-80 transition block ${pillStyle}">
                     [마감] ${escapeHtml(job.company)}
                   </button>
                 `;
@@ -1542,6 +1573,7 @@
       }
 
       gridEl.innerHTML = cellsHtml;
+      renderCalendarDayDetail();
 
       const upcomingEl = document.getElementById('calendar-upcoming-list');
       const sortedJobs = [...state.jobs].sort((a, b) => (a.deadline || '').localeCompare(b.deadline || ''));
