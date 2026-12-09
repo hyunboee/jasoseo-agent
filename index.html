@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <style>
+    #pane-right:has(#editor-empty-overlay:not(.hidden)) > :not(#editor-empty-overlay) { display: none !important; }
     .cal-dots { display: none; }
     .cal-detail { display: none; }
 
@@ -77,6 +78,7 @@
       body[data-mpane="center"] #pane-center { display: flex; }
       body[data-mpane="right"] #pane-right { display: flex; overflow-y: auto; }
       #pane-right > div.flex-1 { overflow: visible !important; flex: none; }
+      #editor-empty-overlay { position: relative !important; inset: auto !important; min-height: 60vh; }
       #essay-editor-box { min-height: 460px; flex: none !important; padding: 0.75rem !important; }
       #chat-panel-box { height: 480px !important; flex: none !important; }
       #view-calendar, #view-exp, #view-sources, #view-history { padding: 0.75rem !important; }
