@@ -212,6 +212,7 @@
           <option value="recent">🆕 최근 등록순</option>
           <option value="default">기본 순서</option>
         </select>
+        <button id="btn-fav" onclick="toggleFavOnly()" class="w-full mt-1.5 text-xs font-semibold border rounded-lg px-2.5 py-1.5">♥ 관심만 보기</button>
         <button id="btn-trash" onclick="Coach.openTrash()" class="w-full mt-1.5 text-xs font-semibold border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-600 hover:bg-slate-50">🗑 휴지통 (0)</button>
       </div>
       <div class="px-3 pt-2 pb-2 border-b border-slate-100 space-y-1.5">
@@ -1551,7 +1552,7 @@
       if (!list.length) { el.innerHTML = head + '<p class="text-xs text-slate-500">이 날 마감인 공고가 없습니다.</p>'; return; }
       el.innerHTML = head + list.map(job => {
         const dot = job.status === '제출완료' ? 'bg-emerald-500' : job.status === '수정중' ? 'bg-amber-500' : 'bg-slate-400';
-        return `<button onclick="openJobFromCalendar('${job.id}')" class="w-full text-left flex items-start gap-2 p-2.5 mb-1.5 rounded-xl border border-slate-200 bg-white"><span class="w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${dot}"></span><span class="min-w-0 flex-1"><span class="block text-sm font-bold text-slate-900">${escapeHtml(job.company)}</span><span class="block text-xs text-slate-500">${escapeHtml(job.role || '')} · ${escapeHtml(job.status)}</span></span><span class="ml-auto text-xs font-bold text-indigo-600 shrink-0">열기 →</span></button>`;
+        return `<button onclick="openJobFromCalendar('${job.id}')" class="w-full text-left flex items-start gap-2 p-2.5 mb-1.5 rounded-xl border border-slate-200 bg-white"><span class="w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${dot}"></span><span class="min-w-0 flex-1"><span class="block text-sm font-bold text-slate-900">${isFav(job) ? '<span class="text-rose-500">♥</span> ' : ''}${escapeHtml(job.company)}</span><span class="block text-xs text-slate-500">${escapeHtml(job.role || '')} · ${escapeHtml(job.status)}</span></span><span class="ml-auto text-xs font-bold text-indigo-600 shrink-0">열기 →</span></button>`;
       }).join('');
     }
 
@@ -1562,7 +1563,7 @@
       const firstDayOfWeek = new Date(calendarYear, calendarMonth, 1).getDay();
       const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
 
-      const todayStr = '2026-12-07';
+      const _n = new Date(); const todayStr = `${_n.getFullYear()}-${String(_n.getMonth() + 1).padStart(2, '0')}-${String(_n.getDate()).padStart(2, '0')}`;
 
       let cellsHtml = '';
       for (let i = 0; i < firstDayOfWeek; i++) {
@@ -1582,7 +1583,7 @@
               <span class="text-xs font-bold ${isToday ? 'bg-indigo-600 text-white w-5 h-5 rounded-full flex items-center justify-center' : numColor}">${day}</span>
               ${isToday ? '<span class="cal-todaytxt text-[9px] font-extrabold text-indigo-600">TODAY</span>' : ''}
             </div>
-            <div class="cal-dots flex-wrap gap-0.5 items-center">${dayJobs.map(j => `<span class="w-2 h-2 rounded-full ${j.status === '제출완료' ? 'bg-emerald-500' : j.status === '수정중' ? 'bg-amber-500' : 'bg-slate-400'}"></span>`).join('')}${dayJobs.length > 3 ? `<span class="text-[9px] font-bold text-slate-500">${dayJobs.length}</span>` : ''}</div>
+            <div class="cal-dots flex-wrap gap-0.5 items-center">${dayJobs.map(j => isFav(j) ? '<span class="text-[10px] leading-none text-rose-500">♥</span>' : `<span class="w-2 h-2 rounded-full ${j.status === '제출완료' ? 'bg-emerald-500' : j.status === '수정중' ? 'bg-amber-500' : 'bg-slate-400'}"></span>`).join('')}${dayJobs.length > 3 ? `<span class="text-[9px] font-bold text-slate-500">${dayJobs.length}</span>` : ''}</div>
             <div class="cal-scroll space-y-1 mt-0.5 overflow-y-auto max-h-[82px]">
               ${dayJobs.map(job => {
                 const pillStyle = job.status === '제출완료'
@@ -1592,7 +1593,7 @@
                   : 'bg-slate-100 text-slate-800 border-slate-300';
                 return `
                   <button onclick="event.stopPropagation(); openJobFromCalendar('${job.id}')" title="${escapeHtml(job.company)} - ${escapeHtml(job.role)} (${job.status})" class="cal-pill w-full text-left px-1.5 py-1 rounded border text-[10px] font-bold truncate hover:opacity-80 transition block ${pillStyle}">
-                    [마감] ${escapeHtml(job.company)}
+                    ${isFav(job) ? '<span class="text-rose-500">♥</span> ' : ''}[마감] ${escapeHtml(job.company)}
                   </button>
                 `;
               }).join('')}
@@ -1606,7 +1607,7 @@
 
       const upcomingEl = document.getElementById('calendar-upcoming-list');
       const sortedJobs = state.jobs.filter(j => !isTrashed(j)).sort((a, b) => (a.deadline || '').localeCompare(b.deadline || ''));
-      const todayDate = new Date('2026-12-07T00:00:00');
+      const todayDate = new Date(todayStr + 'T00:00:00');
 
       upcomingEl.innerHTML = sortedJobs.map(job => {
         const targetDate = new Date(`${job.deadline}T00:00:00`);
@@ -1632,7 +1633,7 @@
               <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${statusBadge}">${job.status}</span>
             </div>
             <div>
-              <h4 class="font-bold text-xs text-slate-900">${escapeHtml(job.company)}</h4>
+              <h4 class="font-bold text-xs text-slate-900">${isFav(job) ? '<span class="text-rose-500">♥</span> ' : ''}${escapeHtml(job.company)}</h4>
               <p class="text-[11px] text-slate-500 truncate">${escapeHtml(job.role)}</p>
             </div>
             <div class="text-[10px] text-slate-400 font-medium flex items-center justify-between pt-0.5">
@@ -2678,11 +2679,19 @@ ${currentDraft}
     let runSelected = new Set();
     let isRunningBatch = false;
 
+    function isFav(j) { return !!(j && j.extra && j.extra.fav); }
+    function toggleFav(id) {
+      const j = state.jobs.find(x => String(x.id) === String(id)); if (!j) return;
+      j.extra = j.extra || {}; j.extra.fav = !j.extra.fav;
+      saveState(); renderJobList(); try { renderCalendarView(); } catch (e) {}
+      showToast(j.extra.fav ? '♥ 관심 공고로 표시했어요.' : '관심 표시를 해제했어요.', 'info');
+    }
+    function toggleFavOnly() { state.favOnly = !state.favOnly; saveState(); renderJobList(); }
     function isTrashed(j) { return !!(j && j.extra && j.extra.trashed); }
     function visibleJobs() {
       const filter = document.getElementById('status-filter').value;
       const kw = (document.getElementById('job-search')?.value || '').trim().toLowerCase();
-      const list = state.jobs.filter(j => !isTrashed(j) &&
+      const list = state.jobs.filter(j => !isTrashed(j) && (!state.favOnly || isFav(j)) &&
         (filter === 'ALL' || j.status === filter) &&
         (!kw || (j.company + ' ' + j.role).toLowerCase().includes(kw)));
       const mode = state.jobSort || 'deadline';
@@ -2715,6 +2724,8 @@ ${currentDraft}
       const validIds = new Set(state.jobs.filter(j => !isTrashed(j)).map(j => String(j.id)));
       runSelected.forEach(id => { if (!validIds.has(id)) runSelected.delete(id); });
       document.getElementById('job-count').textContent = `${filtered.length}건`;
+      const fb = document.getElementById('btn-fav');
+      if (fb) { const n = state.jobs.filter(j => !isTrashed(j) && isFav(j)).length; fb.textContent = `${state.favOnly ? '♥ 관심만 보는 중' : '♡ 관심만 보기'} (${n})`; fb.className = 'w-full mt-1.5 text-xs font-semibold border rounded-lg px-2.5 py-1.5 ' + (state.favOnly ? 'bg-rose-50 border-rose-300 text-rose-600' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'); }
 
       listEl.innerHTML = filtered.map(job => {
         const isSelected = job.id === selectedJobId;
@@ -2732,7 +2743,7 @@ ${currentDraft}
                 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeColor}">${escapeHtml(job.status)}</span>
                 ${hasEssay ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">✨ 특화</span>' : ''}
               </div>
-              <span class="flex items-center gap-1.5"><span class="text-[10px] font-semibold text-slate-400">${job.deadline ? '~' + escapeHtml(job.deadline) : ''}</span><button onclick="event.stopPropagation(); Coach.trash('${job.id}')" title="휴지통으로" class="text-[12px] leading-none text-slate-300 hover:text-rose-500 px-0.5">🗑</button></span>
+              <span class="flex items-center gap-1.5"><button onclick="event.stopPropagation(); toggleFav('${job.id}')" title="관심" class="text-[14px] leading-none ${isFav(job) ? 'text-rose-500' : 'text-slate-300 hover:text-rose-400'}">${isFav(job) ? '♥' : '♡'}</button><span class="text-[10px] font-semibold text-slate-400">${job.deadline ? '~' + escapeHtml(job.deadline) : ''}</span><button onclick="event.stopPropagation(); Coach.trash('${job.id}')" title="휴지통으로" class="text-[12px] leading-none text-slate-300 hover:text-rose-500 px-0.5">🗑</button></span>
             </div>
             <h3 class="font-bold text-sm text-slate-900">${escapeHtml(job.company)}</h3>
             <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(job.role)}</p>
