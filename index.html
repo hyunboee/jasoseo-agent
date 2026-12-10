@@ -909,7 +909,7 @@
             <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (빠르고 안정적 · 기본 추천)</option>
             <option value="gemini-2.5-pro">gemini-2.5-pro (고품질 심층 평가 및 문장 추론)</option>
             <option value="gemini-3.8-flash">gemini-3.8-flash (최신 Flash · 고성능)</option>
-            <option value="gemini-4-argon">gemini-4-argon (플래그십 추론 · 고비용 가능)</option>
+            <option value="gemini-4-carbon">gemini-4-carbon (플래그십 추론 · 고비용 가능)</option>
           </select>
         </div>
       </div>
@@ -1132,6 +1132,7 @@
 
     let state = JSON.parse(localStorage.getItem('jasoseo_workspace_v11')) || defaultData;
     if (!state.geminiModel || state.geminiModel === 'gemini-2.5-flash') state.geminiModel = 'gemini-3.5-flash-lite';
+    if (state.geminiModel === 'gemini-4-argon') state.geminiModel = 'gemini-4-carbon';
     if (!state.paneWidths) state.paneWidths = { left: 245, center: 420 };
     if (!state.jdViewMode) state.jdViewMode = 'image';
     let selectedJobId = state.jobs[0]?.id || null;
