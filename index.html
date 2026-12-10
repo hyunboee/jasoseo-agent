@@ -202,6 +202,8 @@
           <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">수집된 채용공고</span>
           <span id="job-count" class="text-xs font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">0건</span>
         </div>
+        <button id="btn-filter-toggle" onclick="toggleFilterPanel()" class="w-full flex items-center justify-between text-xs font-semibold border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 text-slate-600"><span id="filter-toggle-label">⚙️ 필터·정렬·관심·휴지통</span><span id="filter-toggle-arrow">▾</span></button>
+        <div id="filter-panel" class="hidden mt-1.5">
         <select id="status-filter" onchange="renderJobList()" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50 focus:outline-none focus:border-indigo-500">
           <option value="ALL">전체 상태 보기</option>
           <option value="수집됨">수집됨 (자소서 전)</option>
@@ -216,6 +218,7 @@
         </select>
         <button id="btn-fav" onclick="toggleFavOnly()" class="w-full mt-1.5 text-xs font-semibold border rounded-lg px-2.5 py-1.5">♥ 관심만 보기</button>
         <button id="btn-trash" onclick="Coach.openTrash()" class="w-full mt-1.5 text-xs font-semibold border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-600 hover:bg-slate-50">🗑 휴지통 (0)</button>
+        </div>
       </div>
       <div class="px-3 pt-2 pb-2 border-b border-slate-100 space-y-1.5">
         <input id="job-search" oninput="renderJobList()" placeholder="회사·직무 검색" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500">
@@ -2688,6 +2691,15 @@ ${currentDraft}
       saveState(); renderJobList(); try { renderCalendarView(); } catch (e) {}
       showToast(j.extra.fav ? '♥ 관심 공고로 표시했어요.' : '관심 표시를 해제했어요.', 'info');
     }
+    function toggleFilterPanel() { const p = document.getElementById('filter-panel'); p.classList.toggle('hidden'); updateFilterToggle(); }
+    function updateFilterToggle() {
+      const open = !document.getElementById('filter-panel').classList.contains('hidden');
+      const st = document.getElementById('status-filter').value, bits = [];
+      if (st !== 'ALL') bits.push(st); if (state.favOnly) bits.push('♥관심');
+      document.getElementById('filter-toggle-label').textContent = bits.length ? `⚙️ 적용 중: ${bits.join(' · ')}` : '⚙️ 필터·정렬·관심·휴지통';
+      document.getElementById('btn-filter-toggle').classList.toggle('border-indigo-300', bits.length > 0);
+      document.getElementById('filter-toggle-arrow').textContent = open ? '▴' : '▾';
+    }
     function toggleFavOnly() { state.favOnly = !state.favOnly; saveState(); renderJobList(); }
     function isTrashed(j) { return !!(j && j.extra && j.extra.trashed); }
     function visibleJobs() {
@@ -2726,6 +2738,7 @@ ${currentDraft}
       const validIds = new Set(state.jobs.filter(j => !isTrashed(j)).map(j => String(j.id)));
       runSelected.forEach(id => { if (!validIds.has(id)) runSelected.delete(id); });
       document.getElementById('job-count').textContent = `${filtered.length}건`;
+      updateFilterToggle();
       const fb = document.getElementById('btn-fav');
       if (fb) { const n = state.jobs.filter(j => !isTrashed(j) && isFav(j)).length; fb.textContent = `${state.favOnly ? '♥ 관심만 보는 중' : '♡ 관심만 보기'} (${n})`; fb.className = 'w-full mt-1.5 text-xs font-semibold border rounded-lg px-2.5 py-1.5 ' + (state.favOnly ? 'bg-rose-50 border-rose-300 text-rose-600' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'); }
 
