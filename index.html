@@ -211,6 +211,13 @@
           <option value="수정중">수정중</option>
           <option value="제출완료">제출완료</option>
         </select>
+        <select id="scale-filter" onchange="renderJobList()" class="w-full mt-1.5 text-xs border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50 focus:outline-none focus:border-indigo-500">
+          <option value="ALL">전체 기업규모</option>
+          <option value="대기업">대기업</option>
+          <option value="중견기업">중견기업</option>
+          <option value="중소기업">중소기업</option>
+          <option value="미상">미상 (규모 정보 없음)</option>
+        </select>
         <select id="job-sort" onchange="setJobSort(this.value)" class="w-full mt-1.5 text-xs border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50 focus:outline-none focus:border-indigo-500" title="목록 정렬">
           <option value="deadline">⏰ 마감일 임박순</option>
           <option value="recent">🆕 최근 등록순</option>
@@ -2694,6 +2701,10 @@ ${currentDraft}
 
     const _scaleCache = new Map();
     function companyScale(j) {
+      if (j.extra && j.extra.scale) return j.extra.scale;
+      return autoScale(j);
+    }
+    function autoScale(j) {
       const src = (j.jdRawOriginal || '') + '\n' + (j.jdRaw || '');
       const key = j.id + ':' + src.length;
       if (_scaleCache.has(key)) return _scaleCache.get(key);
@@ -2705,6 +2716,42 @@ ${currentDraft}
       const v = companyScale(j); if (!v) return '';
       const cls = v === '대기업' ? 'bg-indigo-600 text-white' : v === '중견기업' ? 'bg-teal-100 text-teal-700' : 'bg-slate-100 text-slate-500';
       return `<span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${cls}">${v === '중견기업' ? '중견' : v === '중소기업' ? '중소' : v}</span>`;
+    }
+    function scaleBadgeBtn(j) {
+      const v = companyScale(j), manual = !!(j.extra && j.extra.scale);
+      const cls = v === '대기업' ? 'bg-indigo-600 text-white' : v === '중견기업' ? 'bg-teal-100 text-teal-700' : v === '중소기업' ? 'bg-slate-100 text-slate-500' : 'bg-white text-slate-400 border border-dashed border-slate-300';
+      const label = v === '중견기업' ? '중견' : v === '중소기업' ? '중소' : v || '미상';
+      return `<button onclick="event.stopPropagation(); openScaleEdit('${j.id}')" title="${manual ? '직접 지정함 · ' : ''}눌러서 기업규모 변경" class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${cls}">${label}${manual ? '✎' : ''}</button>`;
+    }
+    let scaleEditId = null;
+    function openScaleEdit(id) {
+      scaleEditId = String(id);
+      const j = state.jobs.find(x => String(x.id) === scaleEditId); if (!j) return;
+      let m = document.getElementById('scale-modal');
+      if (!m) {
+        m = document.createElement('div'); m.id = 'scale-modal';
+        m.className = 'fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4';
+        m.onclick = e => { if (e.target === m) m.remove(); };
+        document.body.appendChild(m);
+      }
+      const cur = companyScale(j), auto = autoScale(j), manual = !!(j.extra && j.extra.scale);
+      const opt = (v, label, cls) => `<button onclick="applyScale('${v}')" class="w-full text-sm font-bold py-2.5 rounded-xl border ${cur === v ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'} ${cls || ''}">${label}${cur === v ? ' ✓' : ''}</button>`;
+      m.innerHTML = `<div class="bg-white rounded-2xl w-full max-w-xs p-4 shadow-2xl">
+        <div class="font-extrabold text-sm mb-0.5">기업규모 변경</div>
+        <div class="text-xs text-slate-500 mb-3 truncate">${escapeHtml(j.company)} · 현재 ${cur || '미상'}${manual ? ' (직접 지정)' : auto ? ' (자동)' : ''}</div>
+        <div class="space-y-2">${opt('대기업', '대기업')}${opt('중견기업', '중견기업')}${opt('중소기업', '중소기업')}
+          ${manual ? `<button onclick="applyScale('')" class="w-full text-xs font-semibold py-2 rounded-xl bg-slate-100 text-slate-600">↩ 직접 지정 해제 (${auto || '미상'}으로 되돌리기)</button>` : ''}</div>
+        <button onclick="document.getElementById('scale-modal').remove()" class="w-full mt-3 text-xs text-slate-400 font-semibold">취소</button></div>`;
+    }
+    function applyScale(v) {
+      const j = state.jobs.find(x => String(x.id) === scaleEditId); if (!j) return;
+      const cur = companyScale(j), next = v || autoScale(j);
+      if ((v || '') === (j.extra && j.extra.scale || '') ) { document.getElementById('scale-modal')?.remove(); return; }
+      if (!confirm(`정말 변경하시겠습니까?\n\n${j.company}\n${cur || '미상'} → ${next || '미상'}${v ? '' : ' (자동값)'}`)) return;
+      j.extra = j.extra || {}; j.extra.scale = v || null;
+      document.getElementById('scale-modal')?.remove();
+      saveState(); renderJobList(); try { renderCalendarView(); } catch (e) {}
+      showToast('기업규모를 변경했어요.', 'success');
     }
     function scaleDot(j, px, extra) {
       const v = companyScale(j);
@@ -2723,7 +2770,7 @@ ${currentDraft}
     function updateFilterToggle() {
       const open = !document.getElementById('filter-panel').classList.contains('hidden');
       const st = document.getElementById('status-filter').value, bits = [];
-      if (st !== 'ALL') bits.push(st); if (state.favOnly) bits.push('♥관심');
+      if (st !== 'ALL') bits.push(st); const sc = document.getElementById('scale-filter').value; if (sc !== 'ALL') bits.push(sc.replace('기업', '')); if (state.favOnly) bits.push('♥관심');
       document.getElementById('filter-toggle-label').textContent = bits.length ? `⚙️ 적용 중: ${bits.join(' · ')}` : '⚙️ 필터·정렬·관심·휴지통';
       document.getElementById('btn-filter-toggle').classList.toggle('border-indigo-300', bits.length > 0);
       document.getElementById('filter-toggle-arrow').textContent = open ? '▴' : '▾';
@@ -2732,9 +2779,11 @@ ${currentDraft}
     function isTrashed(j) { return !!(j && j.extra && j.extra.trashed); }
     function visibleJobs() {
       const filter = document.getElementById('status-filter').value;
+      const scaleF = document.getElementById('scale-filter')?.value || 'ALL';
       const kw = (document.getElementById('job-search')?.value || '').trim().toLowerCase();
       const list = state.jobs.filter(j => !isTrashed(j) && (!state.favOnly || isFav(j)) &&
         (filter === 'ALL' || j.status === filter) &&
+        (scaleF === 'ALL' || (companyScale(j) || '미상') === scaleF) &&
         (!kw || (j.company + ' ' + j.role).toLowerCase().includes(kw)));
       const mode = state.jobSort || 'deadline';
       if (mode === 'default') return list;
@@ -2788,7 +2837,7 @@ ${currentDraft}
               </div>
               <span class="flex items-center gap-1.5"><button onclick="event.stopPropagation(); toggleFav('${job.id}')" title="관심" class="text-[22px] leading-none px-1 ${isFav(job) ? 'text-rose-500' : 'text-slate-300 hover:text-rose-400'}">${isFav(job) ? '♥' : '♡'}</button><span class="text-[10px] font-semibold text-slate-400">${job.deadline ? '~' + escapeHtml(job.deadline) : ''}</span><button onclick="event.stopPropagation(); Coach.trash('${job.id}')" title="휴지통으로" class="text-[12px] leading-none text-slate-300 hover:text-rose-500 px-0.5">🗑</button></span>
             </div>
-            <h3 class="font-bold text-sm text-slate-900 flex items-center gap-1.5 min-w-0"><span class="truncate">${escapeHtml(job.company)}</span>${scaleBadge(job)}</h3>
+            <h3 class="font-bold text-sm text-slate-900 flex items-center gap-1.5 min-w-0"><span class="truncate">${escapeHtml(job.company)}</span>${scaleBadgeBtn(job)}</h3>
             <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(job.role)}</p>
           </div>
         `;
