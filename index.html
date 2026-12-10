@@ -2684,6 +2684,20 @@ ${currentDraft}
     let runSelected = new Set();
     let isRunningBatch = false;
 
+    const _scaleCache = new Map();
+    function companyScale(j) {
+      const src = (j.jdRawOriginal || '') + '\n' + (j.jdRaw || '');
+      const key = j.id + ':' + src.length;
+      if (_scaleCache.has(key)) return _scaleCache.get(key);
+      const m = src.match(/(?:기업규모|기업형태)\s*[:：]?\s*(대기업|중견기업|중소기업)/);
+      const v = m ? m[1] : '';
+      _scaleCache.set(key, v); return v;
+    }
+    function scaleBadge(j) {
+      const v = companyScale(j); if (!v) return '';
+      const cls = v === '대기업' ? 'bg-indigo-600 text-white' : v === '중견기업' ? 'bg-teal-100 text-teal-700' : 'bg-slate-100 text-slate-500';
+      return `<span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${cls}">${v === '중견기업' ? '중견' : v === '중소기업' ? '중소' : v}</span>`;
+    }
     function isFav(j) { return !!(j && j.extra && j.extra.fav); }
     function toggleFav(id) {
       const j = state.jobs.find(x => String(x.id) === String(id)); if (!j) return;
@@ -2760,7 +2774,7 @@ ${currentDraft}
               </div>
               <span class="flex items-center gap-1.5"><button onclick="event.stopPropagation(); toggleFav('${job.id}')" title="관심" class="text-[22px] leading-none px-1 ${isFav(job) ? 'text-rose-500' : 'text-slate-300 hover:text-rose-400'}">${isFav(job) ? '♥' : '♡'}</button><span class="text-[10px] font-semibold text-slate-400">${job.deadline ? '~' + escapeHtml(job.deadline) : ''}</span><button onclick="event.stopPropagation(); Coach.trash('${job.id}')" title="휴지통으로" class="text-[12px] leading-none text-slate-300 hover:text-rose-500 px-0.5">🗑</button></span>
             </div>
-            <h3 class="font-bold text-sm text-slate-900">${escapeHtml(job.company)}</h3>
+            <h3 class="font-bold text-sm text-slate-900 flex items-center gap-1.5 min-w-0"><span class="truncate">${escapeHtml(job.company)}</span>${scaleBadge(job)}</h3>
             <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(job.role)}</p>
           </div>
         `;
