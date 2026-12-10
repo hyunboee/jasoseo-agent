@@ -1071,7 +1071,8 @@
 2. 기업 맞춤형 연결: 지원동기나 포부 작성 시, 반드시 [기업 최근 6개월 동향]의 구체적 사업 방향이나 이슈를 1가지 이상 자연스럽게 언급하며 지원자의 경험과 연결하세요.
 3. 경험 집중 배치 (STAR 기법): 한 문항에 여러 경험을 나열하지 말고, 문항 의도에 가장 잘 맞는 경험 1~2개를 골라 [상황(S) → 문제 해결 행동(A) → 정량적 성과(R)] 순서로 깊이 있게 서술하세요.
 4. AI 상투어 절대 금지: "열정과 도전정신으로", "귀사의 무궁한 발전에 이바지", "배우고 성장하겠습니다" 같은 뻔한 미사여구나 번역투 문장을 절대 쓰지 마세요.
-5. 글자 수 엄수: 공백 포함 기준으로 반드시 지정된 글자 수 제한의 85% ~ 98% 분량 사이로 정확히 맞추세요.`;
+5. 글자 수 엄수: 공백 포함 기준으로 반드시 지정된 글자 수 제한의 85% ~ 98% 분량 사이로 정확히 맞추세요.
+6. 수치 성과·문제 해결 강조: 정량적 수치 성과(증감률, 금액, 인원, 기간 등)와 문제 해결 과정(원인 진단 → 대안 비교 → 실행 → 결과)을 구체적으로 드러내세요. 단, 경험에 없는 수치나 사실은 절대 지어내지 마세요.`;
 
     function buildAutoSpecializedPrompt(company, role, jdRawText) {
       const snippet = (jdRawText || role).slice(0, 120).replace(/\n/g, ' ');
@@ -1133,6 +1134,12 @@
     let state = JSON.parse(localStorage.getItem('jasoseo_workspace_v11')) || defaultData;
     if (!state.geminiModel || state.geminiModel === 'gemini-2.5-flash') state.geminiModel = 'gemini-3.5-flash-lite';
     if (state.geminiModel === 'gemini-4-argon') state.geminiModel = 'gemini-4-carbon';
+    // 공통 지침에 '수치 성과 강조' 규칙이 없으면 한 번 덧붙임(기존에 저장된 지침 보존)
+    function ensureGlobalRules() {
+      const g = String(state.globalPrompt || '');
+      if (g.trim() && !g.includes('수치 성과·문제 해결 강조')) state.globalPrompt = g.replace(/\s+$/, '') + '\n' + `6. 수치 성과·문제 해결 강조: 정량적 수치 성과(증감률, 금액, 인원, 기간 등)와 문제 해결 과정(원인 진단 → 대안 비교 → 실행 → 결과)을 구체적으로 드러내세요. 단, 경험에 없는 수치나 사실은 절대 지어내지 마세요.`;
+    }
+    ensureGlobalRules();
     if (!state.paneWidths) state.paneWidths = { left: 245, center: 420 };
     if (!state.jdViewMode) state.jdViewMode = 'image';
     let selectedJobId = state.jobs[0]?.id || null;
@@ -4359,6 +4366,7 @@ ${userInstruction}
 
         if (profRes.data) {
           if (profRes.data.global_prompt) state.globalPrompt = profRes.data.global_prompt;
+          ensureGlobalRules();
           if (profRes.data.gemini_model) state.geminiModel = profRes.data.gemini_model;
           if (profRes.data.jd_view_mode) state.jdViewMode = profRes.data.jd_view_mode;
           if (profRes.data.pane_widths) state.paneWidths = profRes.data.pane_widths;
