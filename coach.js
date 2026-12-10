@@ -712,16 +712,86 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
   generateEssaysForJob = function (job) { if (isLocked(job)) { return Promise.reject(new Error('제출본으로 잠긴 공고라 다시 생성하지 않아요.')); } return _gen.apply(this, arguments); };
 
   // ===================== 동기화 (Supabase) =====================
+  // 공고·프로필 extra 동기화: 예전에는 모든 브라우저가 자기 화면의 전체 값을 덮어써서,
+  // 오래 열어 둔 다른 기기가 방금 바꾼 값(기업규모·관심·휴지통 등)을 옛 값으로 되돌렸다.
+  // 이제는 "내가 바꾼 항목만" 서버 값에 합쳐서 저장하고, 화면으로 돌아올 때 서버의 새 값을 받아 온다.
+  const jclone = (o) => JSON.parse(JSON.stringify(o || {}));
+  const sameV = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+  const extraBase = { jobs: {}, profile: {} };
+  function unionLog(a, b) {
+    const m = new Map(); (b || []).forEach(e => m.set(e.t + '|' + e.m, e)); (a || []).forEach(e => m.set(e.t + '|' + e.m, e)); // 같은 호출이면 서버 쪽(a) 우선
+    return [...m.values()].sort((x, y) => String(x.t).localeCompare(String(y.t))).slice(-600);
+  }
+  // base: 마지막으로 서버와 맞춘 값, cur: 내 화면 값, srv: 지금 서버 값 → 합친 값
+  function mergeExtra(base, cur, srv, opts) {
+    base = base || {}; cur = cur || {}; srv = srv || {};
+    const merged = jclone(srv), changed = [];
+    new Set([...Object.keys(base), ...Object.keys(cur)]).forEach(k => {
+      if (sameV(base[k], cur[k])) return;
+      changed.push(k);
+      if (opts && opts.logKey === k && Array.isArray(cur[k])) {
+        const cleared = cur[k].length === 0 && (base[k] || []).length > 0;
+        merged[k] = cleared ? [] : unionLog(srv[k], cur[k]);
+      } else if (k in cur && cur[k] !== undefined) merged[k] = cur[k]; else delete merged[k];
+    });
+    return { merged, changed };
+  }
+  function adoptServer(base, cur, srv) { // 내가 안 건드린 항목은 서버의 새 값으로 갱신
+    base = base || {}; cur = cur || {}; srv = srv || {};
+    const out = jclone(cur), nb = jclone(base); let any = false;
+    new Set([...Object.keys(base), ...Object.keys(cur), ...Object.keys(srv)]).forEach(k => {
+      if (!sameV(base[k], cur[k])) return; // 내가 바꾼 항목은 건드리지 않음(다음 저장 때 합쳐짐)
+      if (!sameV(cur[k], srv[k])) { if (k in srv) out[k] = srv[k]; else delete out[k]; any = true; }
+      if (k in srv) nb[k] = srv[k]; else delete nb[k];
+    });
+    return { out, nb, any };
+  }
   const _sync = syncToSupabase;
   syncToSupabase = async function () {
     await _sync.apply(this, arguments);
     if (!supabaseClient) return;
     try {
-      await supabaseClient.from('profile').update({ extra: state.extra || {} }).eq('id', 'default');
+      const pr = await supabaseClient.from('profile').select('extra').eq('id', 'default').maybeSingle();
+      const pm = mergeExtra(extraBase.profile, state.extra, pr.data && pr.data.extra, { logKey: 'usageLog' });
+      if (pm.changed.length) { await supabaseClient.from('profile').update({ extra: pm.merged }).eq('id', 'default'); state.extra = pm.merged; }
+      extraBase.profile = jclone(state.extra);
       for (const e of (state.experiences || [])) if (e.history && e.history.length) await supabaseClient.from('experiences').update({ history: e.history }).eq('id', String(e.id));
-      for (const j of (state.jobs || [])) if (j.extra && Object.keys(j.extra).length) await supabaseClient.from('jobs').update({ extra: j.extra }).eq('id', String(j.id));
+      for (const j of (state.jobs || [])) {
+        const id = String(j.id), cur = j.extra || {}, b = extraBase.jobs[id] || {};
+        if (Object.keys(cur).every(k => sameV(cur[k], b[k])) && Object.keys(b).every(k => sameV(cur[k], b[k]))) continue;
+        const r = await supabaseClient.from('jobs').select('extra').eq('id', id).maybeSingle();
+        const jm = mergeExtra(b, cur, r.data && r.data.extra);
+        await supabaseClient.from('jobs').update({ extra: jm.merged }).eq('id', id);
+        j.extra = jm.merged; extraBase.jobs[id] = jclone(jm.merged);
+      }
     } catch (e) { console.warn('coach sync failed', e); }
   };
+  let pulling = false;
+  async function pullExtras() { // 다른 기기에서 바뀐 값을 가져온다
+    if (!supabaseClient || pulling) return; pulling = true;
+    try {
+      const [p, js] = await Promise.all([supabaseClient.from('profile').select('extra').eq('id', 'default').maybeSingle(), supabaseClient.from('jobs').select('id,extra')]);
+      let any = false;
+      (js.data || []).forEach(r => {
+        const j = state.jobs.find(x => String(x.id) === String(r.id)); if (!j) return;
+        const a = adoptServer(extraBase.jobs[String(r.id)], j.extra, r.extra);
+        extraBase.jobs[String(r.id)] = a.nb; if (a.any) { j.extra = a.out; any = true; }
+      });
+      if (p.data && p.data.extra) {
+        const srv = jclone(p.data.extra), cur = state.extra || {};
+        const a = adoptServer(extraBase.profile, cur, srv);
+        if (a.any) { // 사용 기록은 합집합으로
+          if (Array.isArray(srv.usageLog)) a.out.usageLog = unionLog(srv.usageLog, cur.usageLog);
+          state.extra = a.out; any = true;
+        }
+        extraBase.profile = a.nb;
+      }
+      if (any) { localStorage.setItem('jasoseo_workspace_v11', JSON.stringify(state)); renderAll(); }
+    } catch (e) { console.warn('pull failed', e); } finally { pulling = false; }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pullExtras(); });
+  window.addEventListener('focus', () => pullExtras());
+  setInterval(() => { if (!document.hidden) pullExtras(); }, 5 * 60 * 1000);
   const _load = loadFromSupabase;
   loadFromSupabase = async function () {
     await _load.apply(this, arguments);
@@ -732,6 +802,8 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
       (eh.data || []).forEach(r => { const e = state.experiences.find(x => String(x.id) === String(r.id)); if (e && Array.isArray(r.history) && r.history.length) e.history = r.history; });
       if (p.data && p.data.extra && Object.keys(p.data.extra).length) state.extra = p.data.extra;
       (js.data || []).forEach(r => { const j = state.jobs.find(x => String(x.id) === String(r.id)); if (j && r.extra && Object.keys(r.extra).length) j.extra = r.extra; });
+      state.jobs.forEach(j => { extraBase.jobs[String(j.id)] = jclone((js.data || []).find(r => String(r.id) === String(j.id))?.extra); });
+      extraBase.profile = jclone(p.data && p.data.extra);
       localStorage.setItem('jasoseo_workspace_v11', JSON.stringify(state));
       renderAll();
     } catch (e) { console.warn('coach load failed', e); }
@@ -877,7 +949,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     setPrice: (m) => { const a = parseFloat($('pi-' + m).value), b = parseFloat($('po-' + m).value); if (!(a >= 0) || !(b >= 0)) { showToast('숫자로 입력해 주세요.', 'error'); return; } (state.extra.prices = state.extra.prices || {})[m] = [a, b]; saveState(); renderUsage(); },
     setFx: () => { const v = parseFloat($('fx-input').value); if (!(v > 0)) return; state.extra.fx = v; saveState(); renderUsage(); },
     open: (id) => { if (id) { openJobFromList(id); } closeCoach(); },
-    trash: trashJob, autoTrash: autoTrashExpired, restore: restoreJob, purge: purgeJob, openTrash, openTab: k => openCoach(k), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
+    trash: trashJob, autoTrash: autoTrashExpired, _merge: mergeExtra, _adopt: adoptServer, pull: pullExtras, restore: restoreJob, purge: purgeJob, openTrash, openTab: k => openCoach(k), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
     screen: runScreening, unscreen: (id) => { const j = state.jobs.find(x => String(x.id) === String(id)); if (j) { ex(j).screen = { eligible: true, reason: '수동 해제' }; saveState(); renderJobList(); renderCoach(); } },
     gap: runGap, applyGap: applyGapToPrompt,
     audit: runAudit, auditChat: auditToChat,
