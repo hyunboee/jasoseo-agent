@@ -702,6 +702,12 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
   };
   const _send = sendChatMessage;
   sendChatMessage = function () { if (isLocked(getCurrentJob())) { showToast('🔒 제출본으로 잠긴 공고예요.', 'error'); return; } return _send.apply(this, arguments); };
+  window.__curCtx = () => curCtx();
+  const _genBase = generateEssaysForJob;
+  generateEssaysForJob = async function (job) { // RUN 은 선택된 공고와 무관한 공고를 처리하므로 기록에 그 공고명을 달아 준다
+    const prev = window.__aiCtx; window.__aiCtx = job.company + ' · ' + job.role;
+    try { return await _genBase.apply(this, arguments); } finally { window.__aiCtx = prev; }
+  };
   const _gen = generateEssaysForJob;
   generateEssaysForJob = function (job) { if (isLocked(job)) { return Promise.reject(new Error('제출본으로 잠긴 공고라 다시 생성하지 않아요.')); } return _gen.apply(this, arguments); };
 
@@ -808,7 +814,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     let model = (url.match(/models\/([^:?]+)/) || [])[1] || '?'; let prompt = '', search = false;
     try { const b = JSON.parse(init.body); prompt = (b.contents || []).map(c => (c.parts || []).map(x => x.text || '').join('')).join('\n'); search = !!(b.tools && b.tools.length); } catch (e) {}
     const log = state.extra.usageLog = state.extra.usageLog || [];
-    log.push({ t: new Date().toISOString(), m: model, i: (um.promptTokenCount || 0) + (um.toolUsePromptTokenCount || 0), o: um.candidatesTokenCount || 0, th: um.thoughtsTokenCount || 0, p: (meta && meta.label) || purposeOf(prompt, search), c: String((meta && meta.ctx) || (meta && meta.label ? curCtx() : '')).slice(0, 60) });
+    log.push({ t: new Date().toISOString(), m: model, i: (um.promptTokenCount || 0) + (um.toolUsePromptTokenCount || 0), o: um.candidatesTokenCount || 0, th: um.thoughtsTokenCount || 0, p: (meta && meta.label) || purposeOf(prompt, search), c: String((meta && meta.ctx) || '').slice(0, 60) });
     if (log.length > 600) log.splice(0, log.length - 600);
     saveState();
     const m = $('api-key-modal'); if (m && !m.classList.contains('hidden')) renderUsage();
@@ -816,7 +822,9 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
   const _fetch = window.fetch;
   window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
-    const meta = window.__aiMeta; window.__aiMeta = null;
+    // 응답은 나중에 도착하므로, 어느 공고의 호출인지는 요청을 보내는 이 시점에 확정해 둔다
+    let meta = window.__aiMeta; window.__aiMeta = null;
+    if (meta) meta = { label: meta.label, ctx: meta.ctx || window.__aiCtx || (meta.label ? curCtx() : '') };
     const p = _fetch.apply(this, arguments);
     if (/generativelanguage\.googleapis\.com\/.*:generateContent/.test(url)) {
       p.then(res => { if (res.ok) res.clone().json().then(d => logUsage(url, init || {}, d, meta)).catch(() => {}); }).catch(() => {});

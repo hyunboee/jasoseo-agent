@@ -2201,8 +2201,8 @@ ${currentDraft}
 }
 `;
           let raw;
-          try { raw = await geminiCall(evalPrompt, { json: true, label: '✍️ 자소서 에디터 › 평가관 채점' }); }
-          catch (e1) { raw = await geminiCall(evalPrompt, { json: true, label: '✍️ 자소서 에디터 › 평가관 채점 (자동 재시도)' }); }   // 한 번 더 재시도
+          try { raw = await geminiCall(evalPrompt, { json: true, label: '✍️ 자소서 에디터 › 평가관 채점', ctx: window.__curCtx && window.__curCtx() }); }
+          catch (e1) { raw = await geminiCall(evalPrompt, { json: true, label: '✍️ 자소서 에디터 › 평가관 채점 (자동 재시도)', ctx: window.__curCtx && window.__curCtx() }); }   // 한 번 더 재시도
           evalResult = normalizeEvalResult(raw, q, currentDraft);
         } else {
           await new Promise(r => setTimeout(r, 750));
@@ -3535,7 +3535,7 @@ ${JSON.stringify(state.experiences)}
 [문항] ${text}
 [글자수 제한] ${limit}자 (공백 포함 ${limitRangeText()}로 작성, 절대 초과 금지)
 경험 창고에 없는 사실은 지어내지 마세요.
-JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완성 초안"}`, { json: true, label: '➕ 문항 추가 › 초안 작성' });
+JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완성 초안"}`, { json: true, label: '➕ 문항 추가 › 초안 작성', ctx: window.__curCtx && window.__curCtx() });
         if (!out.draft) throw new Error('초안이 비어 있어요.');
         const fr = await fitToLimit(out.draft, limit, (m) => setRunBanner(m));
         q.versions[0].text = fr.text;
@@ -3810,8 +3810,8 @@ ${userInstruction}
             const essay = ri >= 0 ? t.slice(ri + 4).trim() : '';
             return { intent, reply, essay, hasMarker: ri >= 0 };
           };
-          let parsed = parseChat(await geminiCall(prompt, { json: false, label: '💬 자소서 채팅 › AI 수정/답변' }));
-          if (parsed.intent === 'edit' && !parsed.essay) parsed = parseChat(await geminiCall(prompt, { json: false, label: '💬 자소서 채팅 › 형식 어긋남 재시도' })); // 형식이 어긋나면 1회 재시도
+          let parsed = parseChat(await geminiCall(prompt, { json: false, label: '💬 자소서 채팅 › AI 수정/답변', ctx: window.__curCtx && window.__curCtx() }));
+          if (parsed.intent === 'edit' && !parsed.essay) parsed = parseChat(await geminiCall(prompt, { json: false, label: '💬 자소서 채팅 › 형식 어긋남 재시도', ctx: window.__curCtx && window.__curCtx() })); // 형식이 어긋나면 1회 재시도
           if (parsed.intent === 'edit' && !parsed.essay) throw new Error('AI가 수정된 본문(반환값)을 돌려주지 않았어요. 한 번 더 시도해 주세요.');
           isAnswerOnly = parsed.intent === 'answer';
           updatedEssay = isAnswerOnly ? currentDraft : parsed.essay;
