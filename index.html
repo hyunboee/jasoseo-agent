@@ -531,7 +531,15 @@
         </div>
 
         <div class="flex items-center gap-3 flex-wrap">
-          <div class="flex items-center gap-2 text-xs font-semibold mr-2">
+          <div class="flex items-center gap-2 flex-wrap text-xs font-semibold mr-2">
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:#4f46e5"></span>대기업</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:#14b8a6"></span>중견</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:#94a3b8"></span>중소</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:#cbd5e1"></span>미상</span>
+            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-slate-400 ml-0.5" style="box-shadow:0 0 0 2px #f472b6"></span>관심</span>
+          </div>
+          <div class="hidden md:flex items-center gap-2 text-xs font-semibold mr-2 text-slate-500">
+            <span class="text-[11px]">칸 색:</span>
             <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>작성전</span>
             <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>수정중</span>
             <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>제출완료</span>
@@ -1557,7 +1565,7 @@
       if (!list.length) { el.innerHTML = head + '<p class="text-xs text-slate-500">이 날 마감인 공고가 없습니다.</p>'; return; }
       el.innerHTML = head + list.map(job => {
         const dot = job.status === '제출완료' ? 'bg-emerald-500' : job.status === '수정중' ? 'bg-amber-500' : 'bg-slate-400';
-        return `<button onclick="openJobFromCalendar('${job.id}')" class="w-full text-left flex items-start gap-2 p-2.5 mb-1.5 rounded-xl border border-slate-200 bg-white"><span class="w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${dot}"></span><span class="min-w-0 flex-1"><span class="block text-sm font-bold text-slate-900">${isFav(job) ? '<span class="text-rose-500 text-base">♥</span> ' : ''}${escapeHtml(job.company)}</span><span class="block text-xs text-slate-500">${escapeHtml(job.role || '')} · ${escapeHtml(job.status)}</span></span><span class="ml-auto text-xs font-bold text-indigo-600 shrink-0">열기 →</span></button>`;
+        return `<button onclick="openJobFromCalendar('${job.id}')" class="w-full text-left flex items-start gap-2 p-2.5 mb-1.5 rounded-xl border border-slate-200 bg-white">${scaleDot(job, 10, 'mt-1.5 mx-0.5')}<span class="min-w-0 flex-1"><span class="block text-sm font-bold text-slate-900">${escapeHtml(job.company)}</span><span class="block text-xs text-slate-500">${escapeHtml(job.role || '')} · ${escapeHtml(job.status)}</span></span><span class="ml-auto text-xs font-bold text-indigo-600 shrink-0">열기 →</span></button>`;
       }).join('');
     }
 
@@ -1588,7 +1596,7 @@
               <span class="text-xs font-bold ${isToday ? 'bg-indigo-600 text-white w-5 h-5 rounded-full flex items-center justify-center' : numColor}">${day}</span>
               ${isToday ? '<span class="cal-todaytxt text-[9px] font-extrabold text-indigo-600">TODAY</span>' : ''}
             </div>
-            <div class="cal-dots flex-wrap gap-0.5 items-center">${dayJobs.map(j => isFav(j) ? '<span class="text-[15px] leading-none text-rose-500">♥</span>' : `<span class="w-2 h-2 rounded-full ${j.status === '제출완료' ? 'bg-emerald-500' : j.status === '수정중' ? 'bg-amber-500' : 'bg-slate-400'}"></span>`).join('')}${dayJobs.length > 3 ? `<span class="text-[9px] font-bold text-slate-500">${dayJobs.length}</span>` : ''}</div>
+            <div class="cal-dots flex-wrap gap-0.5 items-center">${dayJobs.map(j => scaleDot(j, 9, 'm-0.5')).join('')}${dayJobs.length > 3 ? `<span class="text-[9px] font-bold text-slate-500">${dayJobs.length}</span>` : ''}</div>
             <div class="cal-scroll space-y-1 mt-0.5 overflow-y-auto max-h-[82px]">
               ${dayJobs.map(job => {
                 const pillStyle = job.status === '제출완료'
@@ -1598,7 +1606,7 @@
                   : 'bg-slate-100 text-slate-800 border-slate-300';
                 return `
                   <button onclick="event.stopPropagation(); openJobFromCalendar('${job.id}')" title="${escapeHtml(job.company)} - ${escapeHtml(job.role)} (${job.status})" class="cal-pill w-full text-left px-1.5 py-1 rounded border text-[10px] font-bold truncate hover:opacity-80 transition block ${pillStyle}">
-                    ${isFav(job) ? '<span class="text-rose-500 text-[13px] leading-none">♥</span> ' : ''}[마감] ${escapeHtml(job.company)}
+                    ${scaleDot(job, 8, 'mr-1 align-middle')}[마감] ${escapeHtml(job.company)}
                   </button>
                 `;
               }).join('')}
@@ -1638,7 +1646,7 @@
               <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${statusBadge}">${job.status}</span>
             </div>
             <div>
-              <h4 class="font-bold text-xs text-slate-900">${isFav(job) ? '<span class="text-rose-500 text-sm">♥</span> ' : ''}${escapeHtml(job.company)}</h4>
+              <h4 class="font-bold text-xs text-slate-900">${scaleDot(job, 9, 'mr-1.5 align-middle')}${escapeHtml(job.company)}</h4>
               <p class="text-[11px] text-slate-500 truncate">${escapeHtml(job.role)}</p>
             </div>
             <div class="text-[10px] text-slate-400 font-medium flex items-center justify-between pt-0.5">
@@ -2697,6 +2705,12 @@ ${currentDraft}
       const v = companyScale(j); if (!v) return '';
       const cls = v === '대기업' ? 'bg-indigo-600 text-white' : v === '중견기업' ? 'bg-teal-100 text-teal-700' : 'bg-slate-100 text-slate-500';
       return `<span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${cls}">${v === '중견기업' ? '중견' : v === '중소기업' ? '중소' : v}</span>`;
+    }
+    function scaleDot(j, px, extra) {
+      const v = companyScale(j);
+      const bg = v === '대기업' ? '#4f46e5' : v === '중견기업' ? '#14b8a6' : v === '중소기업' ? '#94a3b8' : '#cbd5e1';
+      const ring = isFav(j) ? 'box-shadow:0 0 0 2px #f472b6;' : '';
+      return `<span title="${v || '규모 정보 없음'}${isFav(j) ? ' · 관심' : ''}" class="inline-block rounded-full shrink-0 ${extra || ''}" style="width:${px}px;height:${px}px;background:${bg};${ring}"></span>`;
     }
     function isFav(j) { return !!(j && j.extra && j.extra.fav); }
     function toggleFav(id) {
