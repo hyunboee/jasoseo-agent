@@ -65,7 +65,7 @@ JSON 으로만 답하라:
 "keywords":["JD 핵심 키워드 8~12개(자소서 본문에 자연스럽게 들어가야 할 단어)"],
 "summary":"전체 한두 문장 전략"}
 없는 경험을 지어내지 말고, 근거가 없으면 status 를 부족으로 하라.`;
-      const r = await ai(prompt);
+      const r = await ai(prompt, { label: '🎯 코치 › 갭 분석 (JD 요건 ↔ 내 경험 매칭)', ctx: job.company + ' · ' + job.role });
       ex(job).gap = { ...r, at: getNowFullStr() };
       saveState(); renderCoach(); refreshEditorBar();
     });
@@ -149,7 +149,7 @@ JSON 으로만 답하라:
         const prompt = `지원자 스펙:\n${state.extra.spec}\n\n아래 각 공고의 JD 에 명시된 '필수' 자격요건(학력·전공·경력 연차·필수 자격증·어학·병역 등) 중, 지원자 스펙이 명백히 못 미치는 것이 있을 때만 eligible=false 로 하라. 우대사항이거나 불확실하면 true. 이유는 한 줄.
 ${chunk.map(j => `### id=${j.id} / ${j.company} / ${j.role}\n${jdText(j).slice(0, 1500)}`).join('\n\n')}
 JSON: {"results":[{"id":"...","eligible":true,"reason":"..."}]}`;
-        const r = await ai(prompt);
+        const r = await ai(prompt, { label: `🎯 코치 › 자격요건 스크리닝 (공고 ${chunk.length}건 묶음)`, ctx: chunk.map(j => j.company).slice(0, 3).join(', ') + (chunk.length > 3 ? ' 외' : '') });
         (r.results || []).forEach(x => {
           const job = state.jobs.find(j => String(j.id) === String(x.id));
           if (job) ex(job).screen = { eligible: x.eligible !== false, reason: x.reason || '', at: getNowFullStr() };
@@ -221,7 +221,7 @@ ${text}
 "ai_like":[{"sentence":"AI가 쓴 듯 상투적이거나 부자연스러운 문장 원문 그대로","why":"이유","rewrite":"사람이 쓴 듯한 대체안"}],
 "spelling":[{"wrong":"틀린 표현","right":"올바른 표현","why":"짧은 이유"}]}
 hr 은 인성·조직적합·동기 중심, manager 는 직무 전문성·실무 적용 가능성·구체성 중심이다. ai_like 는 최대 5개, spelling 은 최대 8개, 없으면 빈 배열.`;
-      lastAudit = await ai(prompt); lastAudit._blind = blindHits(text); lastAudit._qid = q.id;
+      lastAudit = await ai(prompt, { label: '🎯 코치 › 정밀 점검 (면접관 2인·AI티·맞춤법)', ctx: job.company + ' · ' + q.title }); lastAudit._blind = blindHits(text); lastAudit._qid = q.id;
       renderCoach();
     });
   }
@@ -348,7 +348,7 @@ ${iv.files.length ? `첨부 자료(${iv.files.map(f => f.name).join(', ')})가 �
 ${log || '(시작 전)'}
 JSON: {"reply":"다음 질문 또는 마무리 멘트","done":false,"star":null}
 done=true 일 때 star: {"title":"한 줄 제목","s":"상황·과제","a":"본인이 한 행동(구체적으로)","r":"결과(수치 포함, 말한 것만)"}`;
-      const r = await ai(prompt, { files: iv.files });
+      const r = await ai(prompt, { files: iv.files, label: '🎤 코치 › 경험 인터뷰 (' + (iv.msgs.length <= 1 ? '첫 질문' : '다음 질문/정리') + (iv.files.length ? ', 첨부 ' + iv.files.length + '개' : '') + ')', ctx: iv.seed || '자유 주제' });
       iv.msgs.push({ r: 'ai', t: r.reply || '' });
       if (r.done && r.star) iv.star = r.star;
       renderCoach();
@@ -432,7 +432,7 @@ ${JSON.stringify(picked.map(e => ({ title: e.title, s: e.s, a: e.a, r: e.r })))}
 [문항] ${q.question}
 [글자수 제한] ${limit}자 (공백 포함 ${limitRangeText()}로 작성, 절대 초과 금지)
 ${regenNote.trim() ? '[추가 요청] ' + regenNote.trim() + '\n' : ''}위 경험에 없는 사실·수치는 지어내지 마세요.
-JSON 만 출력: {"draft": "완성 초안"}`, { json: true });
+JSON 만 출력: {"draft": "완성 초안"}`, { json: true, label: '🔁 코치 › 선택한 경험으로 다시 쓰기', ctx: job.company + ' · ' + q.title });
       if (!out.draft) throw new Error('초안이 비어 있어요.');
       const fr = await fitToLimit(out.draft, limit, m => busy('⏳ ' + m));
       q.versions.push({ v: q.versions.length + 1, time: getNowFullStr(), memo: '🔁 경험 골라 재작성: ' + picked.map(e => e.title).join(', '), text: fr.text });
@@ -523,7 +523,7 @@ ${essays.slice(0, 7000)}
 [기업 동향] ${JSON.stringify(job.research || {}).slice(0, 1500)}
 JSON: {"questions":[{"q":"질문","type":"자소서 검증|직무|인성|기업이해|압박","basedOn":"자소서의 어느 문장/경험에서 나왔는지","followups":["꼬리질문1","꼬리질문2"],"hint":"답변 시 포인트 한 줄"}]}
 총 10개. 자소서에 적힌 수치·성과·역할의 진위와 깊이를 파고드는 질문을 반드시 포함하라.`;
-      const r = await ai(prompt);
+      const r = await ai(prompt, { label: '🎯 코치 › 면접 예상질문 생성', ctx: job.company + ' · ' + job.role });
       ex(job).interview = { questions: r.questions || [], answers: {}, at: getNowFullStr() };
       saveState(); renderCoach();
     });
@@ -537,7 +537,7 @@ JSON: {"questions":[{"q":"질문","type":"자소서 검증|직무|인성|기업�
 질문: ${it.q}
 답변: ${ans}
 JSON: {"score":0-100,"good":"잘한 점","improve":"보완점 (구체적으로)","better":"더 나은 답변 구조 예시 2~3문장 (답변에 없는 사실은 지어내지 말고 [ ] 빈칸으로 표시)"}`;
-      const r = await ai(prompt);
+      const r = await ai(prompt, { label: '🎯 코치 › 면접 답변 피드백', ctx: job.company + ' · ' + String(it.q).slice(0, 30) });
       iv2.answers[i] = { text: ans, fb: r }; saveState(); renderCoach();
     });
   }
@@ -615,7 +615,7 @@ JSON: {"score":0-100,"good":"잘한 점","improve":"보완점 (구체적으로)"
 ${pairs.slice(-8).map((p, i) => `#${i + 1}\nbefore: ${p.before}\nafter: ${p.after}`).join('\n\n')}
 JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 문장을 끊는다)", ...5~8개],"avoid":["자주 지우는 표현 단어/구 5개 이내"]}
 퍼센트 숫자는 규칙에 쓰지 마라.`;
-      const r = await ai(prompt);
+      const r = await ai(prompt, { label: '🎯 코치 › 내 문체 분석 (직접 고친 기록)', ctx: '고친 기록 ' + pairs.length + '건' });
       state.extra.styleGuide = { rules: r.rules || [], avoid: r.avoid || [], at: getNowFullStr() };
       saveState(); renderCoach();
     });
@@ -800,14 +800,15 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     const map = [['인터뷰어', '경험 인터뷰'], ['채용 컨설턴트', '갭 분석'], ['두 면접관', '정밀 점검'], ['면접관이 되어', '면접 질문 생성'], ['면접관으로서', '면접 답변 피드백'], ['직접 고친 결과', '문체 분석'], ['수집한 텍스트', '공고 원문 분석'], ['[지원자 코멘트]', '채팅 수정'], ['평가관', '평가관 채점'], ['지원자 스펙:', '자격요건 스크리닝'], ['글자수', '자소서 작성/보정']];
     if (search) return '기업 동향 리서치(검색)';
     for (const [k, v] of map) if (p.includes(k)) return v;
-    return '기타 AI 호출';
+    return '미분류 AI 호출 (이름 없음)';
   }
-  function logUsage(url, init, data) {
+  function curCtx() { try { const j = getCurrentJob(), q = getCurrentQuestion && getCurrentQuestion(); return j ? j.company + (q ? ' · ' + q.title : '') : ''; } catch (e) { return ''; } }
+  function logUsage(url, init, data, meta) {
     const um = data && data.usageMetadata; if (!um) return;
     let model = (url.match(/models\/([^:?]+)/) || [])[1] || '?'; let prompt = '', search = false;
     try { const b = JSON.parse(init.body); prompt = (b.contents || []).map(c => (c.parts || []).map(x => x.text || '').join('')).join('\n'); search = !!(b.tools && b.tools.length); } catch (e) {}
     const log = state.extra.usageLog = state.extra.usageLog || [];
-    log.push({ t: new Date().toISOString(), m: model, i: (um.promptTokenCount || 0) + (um.toolUsePromptTokenCount || 0), o: um.candidatesTokenCount || 0, th: um.thoughtsTokenCount || 0, p: purposeOf(prompt, search) });
+    log.push({ t: new Date().toISOString(), m: model, i: (um.promptTokenCount || 0) + (um.toolUsePromptTokenCount || 0), o: um.candidatesTokenCount || 0, th: um.thoughtsTokenCount || 0, p: (meta && meta.label) || purposeOf(prompt, search), c: String((meta && meta.ctx) || (meta && meta.label ? curCtx() : '')).slice(0, 60) });
     if (log.length > 600) log.splice(0, log.length - 600);
     saveState();
     const m = $('api-key-modal'); if (m && !m.classList.contains('hidden')) renderUsage();
@@ -815,9 +816,10 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
   const _fetch = window.fetch;
   window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const meta = window.__aiMeta; window.__aiMeta = null;
     const p = _fetch.apply(this, arguments);
     if (/generativelanguage\.googleapis\.com\/.*:generateContent/.test(url)) {
-      p.then(res => { if (res.ok) res.clone().json().then(d => logUsage(url, init || {}, d)).catch(() => {}); }).catch(() => {});
+      p.then(res => { if (res.ok) res.clone().json().then(d => logUsage(url, init || {}, d, meta)).catch(() => {}); }).catch(() => {});
     }
     return p;
   };
@@ -851,7 +853,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
       <div class="space-y-1 mb-2">${models.map(m => { const pr = priceOf(m); const a = sumOf(byM[m] || []); return `<div class="flex items-center gap-1.5 text-[11px] flex-wrap"><span class="font-mono font-bold w-44 truncate">${esc(m)}</span>입력 <input id="pi-${esc(m)}" value="${pr ? pr[0] : ''}" placeholder="?" class="w-14 border border-slate-300 rounded px-1 py-0.5 text-center"> 출력 <input id="po-${esc(m)}" value="${pr ? pr[1] : ''}" placeholder="?" class="w-14 border border-slate-300 rounded px-1 py-0.5 text-center"><button onclick="Coach.setPrice('${esc(m)}')" class="px-2 py-0.5 rounded bg-slate-200 font-bold">저장</button><span class="text-slate-400">${a.n}회 · ${fmtN(a.i)}/${fmtN(a.o + a.th)} 토큰</span>${pr ? '' : '<span class="text-amber-600">단가 미설정</span>'}</div>`; }).join('')}</div>
       <div class="flex items-center gap-1.5 text-[11px] mb-3">환율 1달러 = ₩<input id="fx-input" value="${fxRate()}" class="w-16 border border-slate-300 rounded px-1 py-0.5 text-center"><button onclick="Coach.setFx()" class="px-2 py-0.5 rounded bg-slate-200 font-bold">저장</button></div>
       <h5 class="text-xs font-bold mb-1">최근 호출 30건</h5>
-      <div class="max-h-48 overflow-y-auto border border-slate-200 rounded-lg"><table class="w-full text-[10px]"><tr class="text-left text-slate-400 sticky top-0 bg-white"><th class="p-1">시각</th><th>기능</th><th>모델</th><th class="text-right">입력</th><th class="text-right">출력</th><th class="text-right pr-1">금액</th></tr>${log.slice(-30).reverse().map(e => `<tr class="border-t border-slate-100"><td class="p-1 whitespace-nowrap">${esc(new Date(e.t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }))}</td><td>${esc(e.p)}</td><td class="truncate max-w-[90px]">${esc(e.m)}</td><td class="text-right">${fmtN(e.i)}</td><td class="text-right">${fmtN(e.o + e.th)}</td><td class="text-right pr-1">${fmtUsd(costOf(e))}</td></tr>`).join('') || '<tr><td colspan="6" class="p-2 text-slate-400">기록 없음</td></tr>'}</table></div></div>`;
+      <div class="max-h-48 overflow-y-auto border border-slate-200 rounded-lg"><table class="w-full text-[10px]"><tr class="text-left text-slate-400 sticky top-0 bg-white"><th class="p-1">시각</th><th>기능</th><th>모델</th><th class="text-right">입력</th><th class="text-right">출력</th><th class="text-right pr-1">금액</th></tr>${log.slice(-30).reverse().map(e => `<tr class="border-t border-slate-100"><td class="p-1 whitespace-nowrap">${esc(new Date(e.t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }))}</td><td class="pr-1">${esc(e.p)}${e.c ? `<div class="text-slate-400">${esc(e.c)}</div>` : ''}</td><td class="truncate max-w-[90px]">${esc(e.m)}</td><td class="text-right">${fmtN(e.i)}</td><td class="text-right">${fmtN(e.o + e.th)}</td><td class="text-right pr-1">${fmtUsd(costOf(e))}</td></tr>`).join('') || '<tr><td colspan="6" class="p-2 text-slate-400">기록 없음</td></tr>'}</table></div></div>`;
   }
   const _openApi = openApiKeyModal;
   openApiKeyModal = function () {
