@@ -12,7 +12,20 @@
     if (!hasKey()) { showToast('🔑 먼저 [API 연결]에서 Gemini 키를 입력해 주세요.', 'error'); throw new Error('no-key'); }
     return geminiCall(prompt, opts || {});
   }
-  function busy(msg) { const el = $('coach-busy'); if (el) { el.textContent = msg || ''; el.classList.toggle('hidden', !msg); } }
+  function busy(msg) {
+    const el = $('coach-busy'); if (el) { el.textContent = msg || ''; el.classList.toggle('hidden', !msg); }
+    // 작업 중에는 화면 가운데에 눈에 띄는 로딩 표시를 띄우고 중복 클릭을 막는다
+    const m = $('coach-modal'); if (!m) return;
+    let ov = $('coach-busy-ov');
+    if (!msg) { if (ov) ov.remove(); return; }
+    if (!ov) {
+      ov = document.createElement('div'); ov.id = 'coach-busy-ov';
+      ov.className = 'absolute inset-0 z-[60] flex items-center justify-center bg-slate-900/30';
+      ov.innerHTML = '<div class="bg-white rounded-2xl shadow-2xl px-6 py-5 flex flex-col items-center gap-3 max-w-[80%]"><div class="w-9 h-9 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin"></div><div id="coach-busy-ov-t" class="text-sm font-bold text-indigo-700 text-center"></div><div class="text-[11px] text-slate-400">완료될 때까지 잠시만 기다려 주세요</div></div>';
+      m.appendChild(ov);
+    }
+    const t = $('coach-busy-ov-t'); if (t) t.textContent = msg;
+  }
   async function guard(msg, fn) {
     busy('⏳ ' + msg);
     try { await fn(); } catch (e) { if (e.message !== 'no-key') showToast('❌ ' + e.message, 'error'); }
