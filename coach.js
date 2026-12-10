@@ -449,7 +449,7 @@ JSON 만 출력: {"draft": "완성 초안"}`, { json: true });
   function trashJob(id) {
     const job = state.jobs.find(j => String(j.id) === String(id)); if (!job) return;
     if (isLocked(job) && !confirm('제출 완료로 잠긴 공고예요. 그래도 휴지통으로 보낼까요?')) return;
-    ex(job).trashed = { at: getNowFullStr() };
+    ex(job).trashed = { at: getNowFullStr() }; ex(job).keep = false;
     runSelected.delete(String(job.id));
     if (selectedJobId === job.id) { const nx = state.jobs.find(j => !isTrashed(j)); selectedJobId = nx ? nx.id : null; selectedQuestionIdx = 0; }
     saveState(); renderAll();
@@ -457,7 +457,7 @@ JSON 만 출력: {"draft": "완성 초안"}`, { json: true });
   }
   function restoreJob(id) {
     const job = state.jobs.find(j => String(j.id) === String(id)); if (!job) return;
-    ex(job).trashed = null; saveState(); renderAll(); renderTrash();
+    ex(job).trashed = null; ex(job).keep = true; /* 복구한 공고는 자동 정리에서 제외 */ saveState(); renderAll(); renderTrash();
     showToast('♻️ 복구했어요.', 'success');
   }
   async function purgeJob(id) {
@@ -485,12 +485,28 @@ JSON 만 출력: {"draft": "완성 초안"}`, { json: true });
     const list = trashedJobs().sort((a, b) => String(b.extra.trashed.at).localeCompare(String(a.extra.trashed.at)));
     m.innerHTML = `<div class="bg-slate-50 rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
       <div class="flex items-center justify-between px-4 py-3 bg-white border-b border-slate-200"><h3 class="font-extrabold text-base">🗑 휴지통 (${list.length})</h3><button onclick="document.getElementById('trash-modal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button></div>
-      <div class="px-4 pt-3 text-[11px] text-slate-500">휴지통 공고는 목록·캘린더·오늘 추천에 나오지 않고, 자동 수집에서도 다시 들어오지 않아요.</div>
+      <div class="px-4 pt-3 text-[11px] text-slate-500">마감일이 지난 공고는 자동으로 이곳에 들어와요(제출완료·수정중은 제외). 목록·캘린더·추천에 나오지 않고 다시 수집되지도 않아요.</div>
       <div class="flex-1 overflow-y-auto p-4 space-y-2">${list.map(j => `<div class="p-3 rounded-xl border border-slate-200 bg-white">
         <div class="font-bold text-sm">${esc(j.company)}</div><div class="text-xs text-slate-500 truncate">${esc(j.role)}${j.deadline ? ' · ~' + esc(j.deadline) : ''}</div>
-        <div class="text-[10px] text-slate-400 mt-0.5">삭제: ${esc(j.extra.trashed.at)}</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">${j.extra.trashed.auto ? '마감 경과(자동)' : '삭제'}: ${esc(j.extra.trashed.at)}${j.deadline ? ' · 마감 ' + esc(j.deadline) : ''}</div>
         <div class="flex gap-2 mt-2"><button onclick="Coach.restore('${esc(j.id)}')" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 text-white">♻️ 복구</button><button onclick="Coach.purge('${esc(j.id)}')" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-100 text-rose-600">영구 삭제</button></div></div>`).join('') || '<p class="text-xs text-slate-400 text-center py-8">휴지통이 비어 있어요.</p>'}</div></div>`;
     updateTrashBtn();
+  }
+  // 마감일이 지난 공고 자동 정리 (제출완료·수정중·직접 복구한 공고는 제외)
+  function autoTrashExpired(silent) {
+    const n = new Date(), today = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+    let c = 0;
+    (state.jobs || []).forEach(j => {
+      if (isTrashed(j) || (j.extra && j.extra.keep)) return;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(j.deadline || '') || j.deadline >= today) return;
+      if (j.status === '제출완료' || j.status === '수정중') return;
+      ex(j).trashed = { at: getNowFullStr(), auto: true }; runSelected.delete(String(j.id)); c++;
+    });
+    if (!c) return 0;
+    if (!state.jobs.find(j => j.id === selectedJobId && !isTrashed(j))) { const nx = state.jobs.find(j => !isTrashed(j)); selectedJobId = nx ? nx.id : null; selectedQuestionIdx = 0; }
+    saveState(); renderAll();
+    if (!silent) showToast(`🗑 마감 지난 공고 ${c}건을 휴지통으로 옮겼어요.`, 'info');
+    return c;
   }
   function openTrash() { renderTrash(); $('trash-modal').classList.remove('hidden'); }
 
@@ -713,7 +729,11 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
       localStorage.setItem('jasoseo_workspace_v11', JSON.stringify(state));
       renderAll();
     } catch (e) { console.warn('coach load failed', e); }
+    autoTrashExpired();
   };
+  setTimeout(() => autoTrashExpired(), 2500);
+  setInterval(() => autoTrashExpired(), 60 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) autoTrashExpired(); });
 
 
   // ===================== 경험 버전 이력 =====================
@@ -847,7 +867,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     setPrice: (m) => { const a = parseFloat($('pi-' + m).value), b = parseFloat($('po-' + m).value); if (!(a >= 0) || !(b >= 0)) { showToast('숫자로 입력해 주세요.', 'error'); return; } (state.extra.prices = state.extra.prices || {})[m] = [a, b]; saveState(); renderUsage(); },
     setFx: () => { const v = parseFloat($('fx-input').value); if (!(v > 0)) return; state.extra.fx = v; saveState(); renderUsage(); },
     open: (id) => { if (id) { openJobFromList(id); } closeCoach(); },
-    trash: trashJob, restore: restoreJob, purge: purgeJob, openTrash, openTab: k => openCoach(k), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
+    trash: trashJob, autoTrash: autoTrashExpired, restore: restoreJob, purge: purgeJob, openTrash, openTab: k => openCoach(k), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
     screen: runScreening, unscreen: (id) => { const j = state.jobs.find(x => String(x.id) === String(id)); if (j) { ex(j).screen = { eligible: true, reason: '수동 해제' }; saveState(); renderJobList(); renderCoach(); } },
     gap: runGap, applyGap: applyGapToPrompt,
     audit: runAudit, auditChat: auditToChat,
