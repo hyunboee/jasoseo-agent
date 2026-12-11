@@ -37,6 +37,7 @@
   let busy = false;
   const checked = new Set();   // 추출 대상으로 체크한 공고 id
   let hiddenGroups = new Set();
+  let asking = null;           // 답변을 기다리는 대화(그 대화를 보고 있을 때만 '답변 중' 표시)
   let focusJob = '';           // '' 이면 전체
 
   // ---------- 공용 ----------
@@ -615,6 +616,8 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
           .map(q => `<button onclick="KG._ask(this.textContent)" class="block w-full text-left px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50">${esc(q)}</button>`).join('')}</div>`;
       return;
     }
+    const typing = asking && asking === chat
+      ? `<div class="max-w-[95%] px-3 py-2 rounded-2xl rounded-bl-sm bg-white border border-indigo-200 text-xs text-indigo-700 flex items-center gap-2"><span class="inline-flex gap-1"><i class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style="animation-delay:0s"></i><i class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style="animation-delay:.15s"></i><i class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style="animation-delay:.3s"></i></span><span id="kg-typing-t">답변 작성 중…</span></div>` : '';
     box.innerHTML = chat.map((m, i) => {
       if (m.role === 'user') return `<div class="flex justify-end"><div class="max-w-[85%] px-3 py-2 rounded-2xl rounded-br-sm bg-indigo-600 text-white text-xs whitespace-pre-wrap">${esc(m.text)}</div></div>`;
       const body = esc(m.text).replace(/\[((?:N\d+(?:,\s*)?)+)\]/g, (all, inner) =>
@@ -624,7 +627,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
         ${chips ? `<div class="mt-2 pt-2 border-t border-slate-100"><span class="text-[10px] text-slate-400 mr-1">근거 노드</span>${chips}<button onclick="KG._highlight(${i})" class="text-[10px] font-bold text-indigo-600">그래프에 표시</button></div>` : ''}
         ${m.note ? `<div class="mt-1 text-[10px] text-amber-600">${esc(m.note)}</div>` : ''}
         ${(i === chat.length - 1 && (m.follow || []).length) ? `<div class="mt-2 pt-2 border-t border-slate-100 space-y-1"><div class="text-[10px] font-bold text-slate-400">이어서 물어볼 만한 질문</div>${m.follow.map(q => `<button onclick="KG._ask(this.textContent)" class="block w-full text-left px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 text-[11px]">${esc(q)}</button>`).join('')}</div>` : ''}</div>`;
-    }).join('');
+    }).join('') + typing;
     box.scrollTop = box.scrollHeight;
   }
 
@@ -638,8 +641,14 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     const prog = $('kg-progress');
     let done = 0, fail = 0;
     const total = jobs.length + (needExp ? 1 : 0);
-    const tick = (msg) => { prog.textContent = `${done + fail}/${total} · ${msg}`; };
+    const showBusy = (on, msg) => {
+      const o = $('kg-busy'); if (!o) return;
+      o.classList.toggle('hidden', !on);
+      if (on) { $('kg-busy-text').textContent = msg || ''; $('kg-busy-bar').style.width = Math.max(5, Math.round((done + fail) / Math.max(1, total) * 100)) + '%'; }
+    };
+    const tick = (msg) => { prog.textContent = `${done + fail}/${total} · ${msg}`; showBusy(true, `${done + fail}/${total} · ${msg}`); };
     renderJobList();
+    showBusy(true, '시작하는 중…');
     try {
       const queue = jobs.slice();
       const worker = async () => {
@@ -661,6 +670,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       prog.textContent = `완료 ${done}건${fail ? ` · 실패 ${fail}건` : ''}`;
     } finally {
       busy = false;
+      showBusy(false);
       renderAll();
     }
   }
@@ -673,6 +683,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     input.value = '';
     const mine = chat;
     mine.push({ role: 'user', text: q });
+    asking = mine;
     renderChat();
     busy = true;
     $('kg-chat-send').disabled = true;
@@ -685,6 +696,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       mine.push({ role: 'ai', text: '⚠️ ' + e.message });
     } finally {
       busy = false;
+      asking = null;
       $('kg-chat-send').disabled = false;
       $('kg-chat-send').textContent = '보내기';
       saveChat();

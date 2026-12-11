@@ -661,6 +661,14 @@
       </div>
       <div class="relative flex-1 min-h-0">
         <div id="kg-canvas" class="absolute inset-0"></div>
+        <div id="kg-busy" class="hidden absolute inset-0 z-10 flex items-center justify-center bg-white/55 pointer-events-none">
+          <div class="bg-white rounded-2xl shadow-xl border border-indigo-100 px-6 py-5 flex flex-col items-center gap-2.5 max-w-[80%]">
+            <div class="w-9 h-9 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin"></div>
+            <div class="text-sm font-bold text-indigo-700">그래프 추출 중…</div>
+            <div id="kg-busy-text" class="text-[11px] text-slate-500 text-center"></div>
+            <div class="w-44 h-1.5 rounded-full bg-indigo-100 overflow-hidden"><div id="kg-busy-bar" class="h-full bg-indigo-500 transition-all duration-500" style="width:5%"></div></div>
+          </div>
+        </div>
         <div id="kg-empty" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-400 p-6 text-center pointer-events-none">아직 그래프가 없어요. 왼쪽에서 공고를 고르고 [🕸️ 그래프 추출]을 눌러 주세요.</div>
       </div>
     </section>
@@ -1079,15 +1087,15 @@
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v103"></script>
-  <script src="coach.js?v=v103"></script>
-  <script src="graph.js?v=v103"></script>
-  <script src="match.js?v=v103"></script>
-  <script src="runfx.js?v=v103"></script>
+  <script src="app.js?v=v104"></script>
+  <script src="coach.js?v=v104"></script>
+  <script src="graph.js?v=v104"></script>
+  <script src="match.js?v=v104"></script>
+  <script src="runfx.js?v=v104"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v103',date:'12-11 16:28'};
+    const APP_BUILD = {v:'v104',date:'12-11 16:31'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
