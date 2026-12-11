@@ -127,7 +127,8 @@ JSON 으로만 답하라:
     }
     const dups = dupWarnings(job);
     if (dups.length) h += `<div class="text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">⚠ 같은 경험이 반복돼요<br>${dups.map(esc).join('<br>')}</div>`;
-    if (!locked) h += `<button onclick="Coach.openTab('regen')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">🔁 다른 경험으로 다시 쓰기</button> <button onclick="Coach.openTab('plan')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200">🧭 경험 배정</button>`;
+    // 🔁 다시 쓰기·🧭 경험 배정 버튼은 Claude 프롬프트 방식으로 바뀌어 숨김(코치 탭에는 남아 있음)
+    if (false && !locked) h += `<button onclick="Coach.openTab('regen')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">🔁 다른 경험으로 다시 쓰기</button> <button onclick="Coach.openTab('plan')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200">🧭 경험 배정</button>`;
     bar.innerHTML = h;
   }
 
