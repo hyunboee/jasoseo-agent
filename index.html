@@ -376,7 +376,7 @@
         <button onclick="runJobsByIds([selectedJobId])" class="text-xs font-bold px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm transition">▶ 이 공고 자소서 작성</button>
       </div>
       <div class="px-5 pt-3.5 pb-2.5 border-b border-slate-200 shrink-0">
-        <div class="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+        <div id="editor-head-row1" class="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
           <div class="flex items-center gap-1.5 flex-wrap">
             <span id="editor-role-badge" class="text-xs font-bold bg-slate-800 text-white px-2.5 py-1 rounded-md">직무</span>
             <button id="btn-spec-prompt" onclick="openSpecializedPromptModal()" class="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-md bg-purple-600 text-white hover:bg-purple-700 shadow-sm transition">
@@ -404,6 +404,7 @@
         <div class="flex items-center gap-2">
           <div id="question-tabs" class="flex gap-2 overflow-x-auto pb-1 min-w-0"></div>
           <button onclick="toggleAddQuestionForm()" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-dashed border-indigo-300 text-indigo-700 hover:bg-indigo-50 transition">＋ 문항 추가</button>
+          <button id="btn-head-toggle" onclick="toggleEditorHead()" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 transition" title="상단 정보(버튼·문항 질문)를 접어 본문을 넓게 봅니다">▲ 접기</button>
         </div>
         <div id="add-question-form" class="hidden mt-2 p-3 rounded-lg border border-indigo-200 bg-indigo-50/50 space-y-2">
           <textarea id="aq-text" rows="3" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white" placeholder="자소서 문항을 입력하세요. 예) 지원 동기와 입사 후 포부를 서술하시오."></textarea>
@@ -419,7 +420,7 @@
       </div>
 
       <!-- 선택된 문항 질문 및 매칭 경험 배지 -->
-      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 shrink-0 select-text">
+      <div id="editor-qpanel" class="px-5 py-3 bg-slate-50 border-b border-slate-200 shrink-0 select-text">
         <div class="flex items-start justify-between gap-4">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
@@ -3025,7 +3026,20 @@ ${currentDraft}
       return cut.trimEnd();
     }
 
+    // 에디터 상단(버튼 줄 · 문항 질문 영역) 접기/펼치기 — 문항 탭은 항상 보임
+    function applyEditorHead() {
+      let c = false; try { c = localStorage.getItem('jasoseo_head_collapsed') === '1'; } catch (e) {}
+      ['editor-head-row1', 'editor-qpanel'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', c); });
+      const b = document.getElementById('btn-head-toggle'); if (b) b.textContent = c ? '▼ 펼치기' : '▲ 접기';
+    }
+    function toggleEditorHead() {
+      let c = false; try { c = localStorage.getItem('jasoseo_head_collapsed') === '1'; localStorage.setItem('jasoseo_head_collapsed', c ? '0' : '1'); } catch (e) { c = false; }
+      applyEditorHead();
+    }
+    document.addEventListener('DOMContentLoaded', applyEditorHead);
+
     const FIT_MAX_TRIES = 1;
+    const FIT_MODEL = 'gemini-3.5-flash-lite'; // 글자수 보정은 항상 flash-lite (생각 토큰 거의 없어 빠르고 저렴)
     async function fitToLimit(text, limit, onStep = () => {}, override = null) {
       const { lo, hi } = getLimitRange();
       const min = override ? override.min : Math.ceil(limit * lo / 100), max = override ? override.max : Math.floor(limit * hi / 100);
@@ -3034,7 +3048,7 @@ ${currentDraft}
       const inRange = (t) => t.length >= min && t.length <= max;
       // AI 보정은 한 번만(비용 절감). 그래도 넘치면 아래에서 코드가 문장 단위로 잘라 맞춘다
       for (let i = 0; i < FIT_MAX_TRIES && !inRange(cur); i++) {
-        onStep(`글자수 맞추는 중 (${cur.length}자 → 목표 ${min}~${max}자, AI 보정 ${i + 1}/${FIT_MAX_TRIES})`);
+        onStep(`글자수 보정 중 · flash-lite (${cur.length}자 → 목표 ${min}~${max}자)`);
         try {
           if (cur.length > max) {
             const out = await geminiCall(`아래 자기소개서를 공백·줄바꿈 포함 ${min}~${max}자(목표 ${target}자)로 줄여 주세요.
@@ -3043,7 +3057,7 @@ ${currentDraft}
 JSON 만 출력: {"essay": "고친 전체 본문"}
 
 [본문]
-${cur}`, { json: true, label: '📏 글자수 맞추기 › 줄이기' });
+${cur}`, { json: true, label: '📏 글자수 맞추기 › 줄이기', model: FIT_MODEL });
             if (out.essay && out.essay.trim()) cur = out.essay.trim();
           } else if (i < 2) {
             const out = await geminiCall(`아래 자기소개서를 공백·줄바꿈 포함 ${min}~${max}자(목표 ${target}자)로 늘려서 다시 써 주세요.
@@ -3052,7 +3066,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 줄이기' });
 JSON 만 출력: {"essay": "고친 전체 본문"}
 
 [본문]
-${cur}`, { json: true, label: '📏 글자수 맞추기 › 늘리기' });
+${cur}`, { json: true, label: '📏 글자수 맞추기 › 늘리기', model: FIT_MODEL });
             if (out.essay && out.essay.trim()) cur = out.essay.trim();
           } else {
             // 계속 모자라면 추가할 문단만 따로 받아 본문 끝에 붙인다
@@ -3062,7 +3076,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 늘리기' });
 JSON 만 출력: {"addition": "이어 붙일 문단"}
 
 [본문]
-${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추가' });
+${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추가', model: FIT_MODEL });
             if (out.addition && out.addition.trim()) cur = cur + '\n\n' + out.addition.trim();
           }
         } catch (e) { break; }
@@ -3220,13 +3234,18 @@ ${expRule}
       if (!essays.length) throw new Error('AI가 초안을 만들지 못했어요. 다시 시도해 주세요.');
       const fitNotes = [];
       onStep('작성된 초안의 글자수를 공백 포함으로 세어 확인하는 중', 4);
-      for (let i = 0; i < essays.length; i++) {
-        const lim = Number(questions[i]?.limit) || Number(essays[i].limit) || 700;
-        essays[i].limit = lim;
-        const r = await fitToLimit(essays[i].draft, lim, (m) => onStep(`문항 ${i + 1}/${essays.length} · ${m}`, 4));
-        essays[i].draft = r.text;
+      // 문항별 글자수 보정을 동시에 실행 (flash-lite)
+      let fitDone = 0;
+      await Promise.all(essays.map(async (es, i) => {
+        const lim = Number(questions[i]?.limit) || Number(es.limit) || 700;
+        es.limit = lim;
+        onStep(`문항 ${essays.length}개 동시 보정 중 · flash-lite (${fitDone}/${essays.length} 완료)`, 4);
+        const r = await fitToLimit(es.draft, lim, () => {});
+        es.draft = r.text;
+        fitDone++;
+        onStep(`문항 ${essays.length}개 동시 보정 중 · flash-lite (${fitDone}/${essays.length} 완료)`, 4);
         if (!r.ok) fitNotes.push(`${i + 1}번 문항 ${r.len}자(제한 ${lim}자 초과)`);
-      }
+      }));
       if (fitNotes.length) job.fitWarning = fitNotes.join(', '); else job.fitWarning = null;
       const nowStr = getNowFullStr();
       job.specializedPrompt = specPrompt;
@@ -3645,6 +3664,7 @@ JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완�
     }
 
     function renderEditor() {
+      try { applyEditorHead(); } catch (e) {}
       const job = getCurrentJob();
       const overlay = document.getElementById('editor-empty-overlay');
       if (!job || !(job.questions || []).length) {
@@ -4782,7 +4802,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v71',date:'12-11 11:23'};
+    const APP_BUILD = {v:'v72',date:'12-11 11:35'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
