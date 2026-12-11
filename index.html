@@ -143,6 +143,13 @@
       background-size: 270px 410px; opacity: .6; }
     @keyframes kg-twinkle { from { opacity: .45; } to { opacity: .95; } }
     @media (prefers-reduced-motion: reduce) { #kg-stars { animation: none; } }
+    /* 휴대폰: 그래프를 맨 위에 크게, 추출·필터·공고 목록은 그 아래로 */
+    #kg-canvas { touch-action: none; }
+    @media (max-width: 767px) {
+      #view-graph > :nth-child(2) { order: -1; flex: none; }
+      #kg-stage { flex: none; height: 62dvh; min-height: 320px; }
+      #view-graph > aside:first-child { max-height: none; }
+    }
   </style>
 </head>
 <body data-mpane="left" class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden select-none">
@@ -1110,15 +1117,15 @@
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v109"></script>
-  <script src="coach.js?v=v109"></script>
-  <script src="graph.js?v=v109"></script>
-  <script src="match.js?v=v109"></script>
-  <script src="runfx.js?v=v109"></script>
+  <script src="app.js?v=v110"></script>
+  <script src="coach.js?v=v110"></script>
+  <script src="graph.js?v=v110"></script>
+  <script src="match.js?v=v110"></script>
+  <script src="runfx.js?v=v110"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v109',date:'12-11 17:11'};
+    const APP_BUILD = {v:'v110',date:'12-11 23:11'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
