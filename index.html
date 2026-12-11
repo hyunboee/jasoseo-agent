@@ -3078,6 +3078,9 @@ ${currentDraft}
       const plan = job.extra && job.extra.expPlan && job.extra.expPlan.byQ;
       const exps = state.experiences || [];
       const tag = {}, expList = [];
+      const clean = (v) => typeof v === 'string'
+        ? v.replace(/\(\s*확인\s*필요[^)]*\)/g, '').split('\n').filter((ln, i, arr) => !(ln.trim() === '' && (i === 0 || arr[i - 1].trim() === ''))).join('\n').trim()
+        : v;
       const useExp = (pick) => {
         if (!pick) return null;
         const id = String(pick.id);
@@ -3085,6 +3088,7 @@ ${currentDraft}
           const e = exps.find(x => String(x.id) === id); if (!e) return null;
           tag[id] = 'E' + (expList.length + 1);
           const { id: _omit, ...rest } = e;
+          Object.keys(rest).forEach(k => { rest[k] = clean(rest[k]); });
           expList.push({ tag: tag[id], ...rest });
         }
         return tag[id];
@@ -3095,7 +3099,7 @@ ${currentDraft}
         return { no: i + 1, title: q.title, question: q.question, limit: q.limit, 목표범위: `${min}~${max}자(공백 포함)`, 중심경험: it ? useExp(it.primary) : null, 보조경험: it ? useExp(it.secondary) : null };
       });
       const usePlan = !!plan && expList.length > 0;
-      const expBlock = usePlan ? expList : exps.map(({ id, ...r }) => r);
+      const expBlock = usePlan ? expList : exps.map(({ id, ...r }) => { Object.keys(r).forEach(k => { r[k] = clean(r[k]); }); return r; });
       const r = job.research || {};
       const rtxt = ['news', 'strategy', 'talent'].map(k => (r[k] || []).map(x => '- ' + (x.text || '')).join('\n')).filter(Boolean).join('\n');
       const comp = r.compensation ? Object.entries(r.compensation).filter(([k, v]) => v && !/source/i.test(k)).map(([k, v]) => `${k}: ${v}`).join(' / ') : '';
@@ -3116,7 +3120,7 @@ ${job.specializedPrompt || '(없음)'}
 ${JSON.stringify(expBlock, null, 1)}
 
 [5. 기업 동향·처우 참고]
-${rtxt || '(없음)'}${comp ? '\n처우: ' + comp : ''}
+${rtxt || '(없음)'}\n※ 위 내용은 웹검색 요약이라 틀릴 수 있습니다. 금액·매출·주가·공개매수가 같은 구체적 수치는 자소서에 쓰지 말고, 사업 방향과 이슈 같은 방향성만 1~2가지 인용하세요.
 
 [6. 작성할 문항]
 ${JSON.stringify(qs, null, 1)}
@@ -3126,6 +3130,7 @@ ${JSON.stringify(qs, null, 1)}
 ${usePlan ? '- 각 문항은 "중심경험"을 핵심 소재로 STAR 구조로 쓰고, "보조경험"은 꼭 필요할 때만 한두 문장 보조로 쓰세요. 그 밖의 경험은 쓰지 마세요. [3] 특화 지침에 경험 지정이 있어도 이 배정이 우선하며 나머지 지침은 따르세요.' : '- 경험 창고에서 문항에 가장 맞는 경험을 골라 STAR 구조로 쓰세요.'}
 - 경험에 있는 사실·수치만 쓰고 지어내지 마세요. "(확인 필요…)"로 표시된 수치는 쓰지 마세요.
 - 공통 지침의 문장 길이·수치 제시·문단 구성 규칙을 문항마다 점검하세요.
+- 문체는 "~했습니다/~입니다" 합쇼체로 통일하세요. 경험 원문이 "~했다"체여도 합쇼체로 바꿔 쓰세요.
 - 공고의 담당업무·자격요건 키워드를 자연스럽게 반영하세요.
 
 출력 형식: 설명 없이 아래 JSON 한 덩어리만 코드 블록으로 출력하세요(본문 줄바꿈은 \\n).
@@ -3137,7 +3142,17 @@ ${usePlan ? '- 각 문항은 "중심경험"을 핵심 소재로 STAR 구조로 �
       const p = buildClaudePrompt(job);
       document.getElementById('cp-prompt').value = p;
       document.getElementById('cp-sub').textContent = `${job.company} · 문항 ${job.questions.length}개`;
-      document.getElementById('cp-meta').textContent = `프롬프트 ${p.length.toLocaleString()}자`;
+      let note = '';
+      try {
+        const plan = job.extra && job.extra.expPlan && job.extra.expPlan.byQ;
+        if (plan) {
+          const assigned = new Set(); Object.values(plan).forEach(it => [it.primary, it.secondary].forEach(x => x && assigned.add(String(x.id))));
+          const spec = job.specializedPrompt || '';
+          const miss = (state.experiences || []).filter(e => !assigned.has(String(e.id)) && String(e.title || '').split(/[^0-9A-Za-z가-힣]+/).some(t => t.length >= 4 && spec.includes(t))).map(e => e.title);
+          if (miss.length) note = ` · ⚠ 특화 지침이 언급했지만 배정되지 않은 경험: ${miss.join(', ')} (필요하면 🧭 경험 배정 탭에서 문항에 지정하세요)`;
+        }
+      } catch (e) {}
+      document.getElementById('cp-meta').textContent = `프롬프트 ${p.length.toLocaleString()}자` + note;
       document.getElementById('cp-result').value = '';
       document.getElementById('cp-msg').textContent = '';
       document.getElementById('claude-prompt-modal').classList.remove('hidden');
@@ -4970,7 +4985,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v73',date:'12-11 11:48'};
+    const APP_BUILD = {v:'v74',date:'12-11 13:13'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';

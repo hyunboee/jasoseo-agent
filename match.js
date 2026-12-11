@@ -5,6 +5,7 @@
 (function () {
   const EMB_MODELS = ['gemini-embedding-2', 'gemini-embedding-001'];
   const DIM = 768;
+  const JD_W = 0.3; // 문항 의도 유사도에 더하는 공고(JD) 유사도 가중치
   const CACHE_KEY = 'jasoseo_emb_v1';
   const CACHE_MAX = 200;
   const REWRITE_MODEL = 'gemini-3.5-flash-lite';
@@ -152,8 +153,11 @@ JSON 만 출력: {"intents": [{"intent": "이 문항이 보려는 경험·역량
     const jdText = jd || (typeof getJdDisplayText === 'function' ? getJdDisplayText(job).text : (job.jdRaw || ''));
     const intents = await rewrite(job, questions, jdText);
     const ev = await embed(exps.map(expDoc), 'doc', ctx);
-    const qv = await embed(intents.map(x => x.text), 'query', ctx);
-    const matrix = qv.vectors.map(q => ev.vectors.map(e => cos(q, e)));
+    // 문항 의도와 경험의 유사도는 점수 차이가 작아(0.62~0.71) 변별이 약하므로, 공고(JD) 자체와의 유사도를 가중(JD_W)해 직무 관련 경험이 앞서게 한다
+    const qv = await embed(intents.map(x => x.text).concat([String(jdText || '').slice(0, 2000)]), 'query', ctx);
+    const jdVec = qv.vectors[qv.vectors.length - 1];
+    const jdScore = ev.vectors.map(e => cos(jdVec, e));
+    const matrix = qv.vectors.slice(0, intents.length).map(q => ev.vectors.map((e, ei) => cos(q, e) + JD_W * jdScore[ei]));
     const { primary, secondary, cap } = assign(matrix, exps.length);
     const pick = (ei, qi) => ei < 0 ? null : { id: String(exps[ei].id), title: exps[ei].title, score: Math.round(matrix[qi][ei] * 1000) / 1000 };
     const items = questions.map((q, qi) => ({
