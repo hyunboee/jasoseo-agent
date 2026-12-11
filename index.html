@@ -979,26 +979,29 @@
 
   <!-- 모달: Claude 에게 전달할 프롬프트 / 결과 붙여넣기 -->
   <div id="claude-prompt-modal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 select-text">
-    <div class="bg-white rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
-      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-        <div>
+    <div id="cp-box" class="bg-white rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div class="min-w-0">
           <h3 class="font-bold text-base text-slate-900">📋 Claude 에게 자소서 맡기기</h3>
           <p id="cp-sub" class="text-xs text-slate-500"></p>
         </div>
-        <button onclick="closeClaudePromptModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="cp-expand-btn" onclick="toggleClaudePromptExpand()" class="text-xs font-bold px-3 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">⤢ 펼치기</button>
+          <button onclick="closeClaudePromptModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
+        </div>
       </div>
-      <div class="flex-1 overflow-y-auto p-6 space-y-4">
-        <div>
+      <div id="cp-body" class="flex-1 overflow-y-auto p-6 flex flex-col gap-4 min-h-0">
+        <div id="cp-left" class="flex flex-col min-h-0">
           <div class="flex items-center justify-between mb-1">
             <label class="text-xs font-bold text-slate-700">① 프롬프트 복사 → Claude 채팅에 붙여넣기</label>
             <button onclick="copyClaudePrompt()" class="text-xs font-bold px-3 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700">📋 프롬프트 복사</button>
           </div>
-          <textarea id="cp-prompt" readonly rows="9" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-[11px] bg-slate-50 font-mono"></textarea>
+          <textarea id="cp-prompt" readonly rows="9" class="w-full flex-1 border border-slate-200 rounded-lg px-3 py-2 text-[11px] bg-slate-50 font-mono"></textarea>
           <p id="cp-meta" class="text-[11px] text-slate-500 mt-1"></p>
         </div>
-        <div>
+        <div id="cp-right" class="flex flex-col min-h-0">
           <label class="text-xs font-bold text-slate-700 block mb-1">② Claude 가 써 준 결과(JSON) 붙여넣기 → 저장</label>
-          <textarea id="cp-result" rows="8" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs" placeholder='Claude 답변의 JSON 코드 블록을 통째로 붙여넣으세요. ({"essays":[{"index":1,"draft":"..."}]}) 문항이 하나면 본문만 붙여넣어도 됩니다.'></textarea>
+          <textarea id="cp-result" rows="8" class="w-full flex-1 border border-slate-200 rounded-lg px-3 py-2 text-xs" placeholder='Claude 답변의 JSON 코드 블록을 통째로 붙여넣으세요. ({"essays":[{"index":1,"draft":"..."}]}) 문항이 하나면 본문만 붙여넣어도 됩니다.'></textarea>
           <div class="flex items-center justify-end gap-2 mt-2">
             <span id="cp-msg" class="text-[11px] text-slate-500 mr-auto"></span>
             <button onclick="importClaudeResult()" class="text-xs font-bold px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">📥 문항별 초안으로 저장</button>
@@ -3157,6 +3160,26 @@ ${usePlan ? '- 각 문항은 "중심경험"을 핵심 소재로 STAR 구조로 �
       document.getElementById('cp-result').value = '';
       document.getElementById('cp-msg').textContent = '';
       document.getElementById('claude-prompt-modal').classList.remove('hidden');
+      applyClaudePromptExpand();
+    }
+    // 펼치기: 프롬프트(좌) / 결과 붙여넣기(우) 두 칸으로 크게 보기
+    function applyClaudePromptExpand() {
+      let on = false; try { on = localStorage.getItem('jasoseo_cp_expand') === '1'; } catch (e) {}
+      const box = document.getElementById('cp-box'), body = document.getElementById('cp-body'), btn = document.getElementById('cp-expand-btn');
+      const ta = document.getElementById('cp-prompt'), rs = document.getElementById('cp-result');
+      if (!box) return;
+      box.classList.toggle('max-w-3xl', !on); box.classList.toggle('max-w-[96vw]', on); box.classList.toggle('h-[92vh]', on);
+      body.classList.toggle('flex-col', !on); body.classList.toggle('flex-row', on); body.classList.toggle('overflow-y-auto', !on); body.classList.toggle('overflow-hidden', on);
+      ['cp-left', 'cp-right'].forEach(id => { const e = document.getElementById(id); e.classList.toggle('w-1/2', on); e.classList.toggle('min-w-0', on); });
+      ta.rows = on ? 30 : 9; rs.rows = on ? 30 : 8;
+      ta.classList.toggle('h-full', on); rs.classList.toggle('h-full', on);
+      ta.classList.toggle('resize-none', on); rs.classList.toggle('resize-none', on);
+      ta.classList.toggle('flex-1', true); rs.classList.toggle('flex-1', true);
+      if (btn) btn.textContent = on ? '⤡ 줄이기' : '⤢ 펼치기';
+    }
+    function toggleClaudePromptExpand() {
+      let on = false; try { on = localStorage.getItem('jasoseo_cp_expand') === '1'; localStorage.setItem('jasoseo_cp_expand', on ? '0' : '1'); } catch (e) {}
+      applyClaudePromptExpand();
     }
     function closeClaudePromptModal() { document.getElementById('claude-prompt-modal').classList.add('hidden'); }
     function copyClaudePrompt() {
@@ -5049,7 +5072,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v76',date:'12-11 13:22'};
+    const APP_BUILD = {v:'v77',date:'12-11 13:33'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
