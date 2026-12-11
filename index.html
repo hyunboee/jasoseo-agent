@@ -363,17 +363,14 @@
     <!-- 3단(우측): 자소서 에디터 + 현직 평가관 심사 버튼 + 문항별 AI 대화형 수정 패널 -->
     <section id="pane-right" class="relative flex-1 bg-white flex flex-col overflow-hidden min-w-[420px]">
       <div id="editor-empty-overlay" class="hidden absolute inset-0 z-20 bg-white flex flex-col items-center justify-center gap-3 p-8 text-center">
-        <div class="text-3xl">📄</div>
-        <p class="text-sm font-bold text-slate-800">아직 자소서를 만들지 않은 공고예요</p>
-        <p class="text-xs text-slate-500 leading-relaxed">가운데 화면에서 공고 내용(JD)을 읽어 보세요.<br>마음에 들면 왼쪽 목록에서 체크하고 <b>RUN</b>을 누르거나, 아래 버튼으로 이 공고만 바로 작성할 수 있어요.</p>
-        <div class="w-full max-w-md text-left">
+        <button onclick="runJobsByIds([selectedJobId])" class="text-sm font-bold px-8 py-3 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm transition">▶ RUN</button>
+        <details class="w-full max-w-md text-left"><summary class="text-[11px] font-semibold text-slate-500 cursor-pointer text-center">문항을 직접 입력하려면 (선택)</summary><div class="mt-2">
           <label class="block text-[11px] font-bold text-slate-600 mb-1">자소서 문항 직접 입력 (선택) <span class="font-normal text-slate-400">— 한 줄에 문항 하나, 글자수는 "(700자)"처럼 적어요. 비워 두면 AI가 공고에서 찾아봐요.</span></label>
           <div class="flex items-center gap-1.5 mb-1.5 text-[11px] text-slate-600"><span class="font-semibold">기본 글자수</span><input id="manual-default-limit" type="number" min="50" step="50" value="700" class="w-16 border border-slate-200 rounded px-1.5 py-0.5 text-right" /><span>자 (줄에 글자수가 없을 때 적용)</span></div>
           <textarea id="manual-questions" rows="4" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs" placeholder="1. 지원동기와 입사 후 포부를 서술하시오 (700자)&#10;2. 직무 관련 경험을 서술하시오 (800자)"></textarea>
           <button onclick="saveManualQuestions(selectedJobId)" class="mt-1 text-[11px] font-semibold text-indigo-600 hover:underline">문항 저장</button>
           <button onclick="clearManualQuestions(selectedJobId)" class="mt-1 ml-3 text-[11px] font-semibold text-rose-500 hover:text-rose-700 hover:underline">입력한 문항 삭제</button>
-        </div>
-        <button onclick="runJobsByIds([selectedJobId])" class="text-xs font-bold px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm transition">▶ 이 공고 자소서 작성</button>
+        </div></details>
       </div>
       <div class="px-5 pt-3.5 pb-2.5 border-b border-slate-200 shrink-0">
         <div id="editor-head-row1" class="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
@@ -5173,7 +5170,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v84',date:'12-11 14:36'};
+    const APP_BUILD = {v:'v85',date:'12-11 14:42'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
