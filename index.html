@@ -996,7 +996,7 @@
             <label class="text-xs font-bold text-slate-700">① 프롬프트 복사 → Claude 채팅에 붙여넣기</label>
             <button onclick="copyClaudePrompt()" class="text-xs font-bold px-3 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700">📋 프롬프트 복사</button>
           </div>
-          <div id="cp-warn" class="hidden mb-1.5 text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded-lg px-3 py-2"></div>
+          <div id="cp-warn" class="hidden mb-1.5 text-[11px] font-bold text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2"></div>
           <textarea id="cp-prompt" readonly rows="9" class="w-full flex-1 border border-slate-200 rounded-lg px-3 py-2 text-[11px] bg-slate-50 font-mono"></textarea>
           <p id="cp-meta" class="text-[11px] text-slate-500 mt-1"></p>
         </div>
@@ -3103,7 +3103,17 @@ ${currentDraft}
         const min = Math.ceil(q.limit * lo / 100), max = Math.floor(q.limit * hi / 100);
         return { no: i + 1, title: q.title, question: q.question, limit: q.limit, 목표범위: `${min}~${max}자(공백 포함)`, 중심경험: it ? useExp(it.primary) : null, 보조경험: it ? useExp(it.secondary) : null };
       });
+      // 특화 지침이 언급했지만 배정에 없는 경험은 프롬프트에 함께 넣는다(지침과 배정이 따로 만들어져 어긋나는 것을 보완)
+      const extraTags = [];
+      if (plan) specMentions(job.specializedPrompt).forEach(m => {
+        if (tag[String(m.exp.id)]) return;
+        const t = useExp({ id: String(m.exp.id) }); if (!t) return;
+        if (m.qi != null && qs[m.qi]) { qs[m.qi].지침지정경험 = (qs[m.qi].지침지정경험 || []).concat(t); } else extraTags.push(t);
+      });
       const usePlan = !!plan && expList.length > 0;
+      const ruleAssign = '- 각 문항은 "중심경험"을 핵심 소재로 STAR 구조로 쓰고, "보조경험"은 꼭 필요할 때만 한두 문장 보조로 쓰세요. 그 밖의 경험은 쓰지 마세요. 단, 문항에 "지침지정경험"이 있으면 [3] 특화 지침이 그 문항에 쓰라고 한 경험이므로 중심 소재로 쓸 수 있고'
+        + (extraTags.length ? ', [4]의 ' + extraTags.join('·') + '는 특화 지침이 언급한 참고 경험이라 문항 의도에 맞을 때만 한두 문장 쓸 수 있고' : '')
+        + ', 그 외에는 이 배정이 우선하며 나머지 지침은 따르세요.';
       const expBlock = usePlan ? expList : exps.map(({ id, ...r }) => { Object.keys(r).forEach(k => { r[k] = clean(r[k]); }); return r; });
       const r = job.research || {};
       const rtxt = ['news', 'strategy', 'talent'].map(k => (r[k] || []).filter(x => !/^\s*(Growth-Mindset|Problem Solving|AI-Native Worker)\s*:/i.test(x.text || '')).map(x => '- ' + (x.text || '')).join('\n')).filter(Boolean).join('\n');
@@ -3132,7 +3142,7 @@ ${JSON.stringify(qs, null, 1)}
 
 작성 규칙:
 - 문항마다 "목표범위" 글자수(공백·줄바꿈 포함)를 지키세요. 제한(limit)을 넘기면 안 됩니다. 쓴 뒤 글자수를 직접 세어 범위를 벗어나면 고쳐서 내보내세요.
-${usePlan ? '- 각 문항은 "중심경험"을 핵심 소재로 STAR 구조로 쓰고, "보조경험"은 꼭 필요할 때만 한두 문장 보조로 쓰세요. 그 밖의 경험은 쓰지 마세요. [3] 특화 지침에 경험 지정이 있어도 이 배정이 우선하며 나머지 지침은 따르세요.' : '- 경험 창고에서 문항에 가장 맞는 경험을 골라 STAR 구조로 쓰세요.'}
+${usePlan ? ruleAssign : '- 경험 창고에서 문항에 가장 맞는 경험을 골라 STAR 구조로 쓰세요.'}
 - 경험에 있는 사실·수치만 쓰고 지어내지 마세요. "(확인 필요…)"로 표시된 수치는 쓰지 마세요.
 - 공통 지침의 문장 길이·수치 제시·문단 구성 규칙을 문항마다 점검하세요.
 - 문항 간 중복 금지: 같은 수상·수치·핵심 사실·문장은 한 문항에서만 쓰세요. 다른 문항에서 같은 경험이 다시 필요하면 다른 각도(다른 행동·다른 배움)로 쓰고, 같은 표현을 반복하지 마세요.
@@ -3161,9 +3171,8 @@ ${usePlan ? '- 각 문항은 "중심경험"을 핵심 소재로 STAR 구조로 �
         const plan = job.extra && job.extra.expPlan && job.extra.expPlan.byQ;
         if (plan) {
           const assigned = new Set(); Object.values(plan).forEach(it => [it.primary, it.secondary].forEach(x => x && assigned.add(String(x.id))));
-          const spec = job.specializedPrompt || '';
-          const miss = (state.experiences || []).filter(e => !assigned.has(String(e.id)) && String(e.title || '').split(/[^0-9A-Za-z가-힣]+/).some(t => t.length >= 4 && spec.includes(t))).map(e => e.title);
-          if (miss.length) warn = `⚠ 특화 지침이 언급했지만 배정되지 않은 경험: ${miss.join(', ')} — 필요하면 🧭 경험 배정 탭에서 문항에 지정한 뒤 프롬프트를 다시 여세요.`;
+          const miss = specMentions(job.specializedPrompt).filter(m => !assigned.has(String(m.exp.id)));
+          if (miss.length) warn = `ℹ 특화 지침이 언급한 경험을 프롬프트에 함께 넣었어요: ${miss.map(m => (m.qi != null ? (m.qi + 1) + '번 문항 ← ' : '참고 · ') + m.exp.title).join(', ')}`;
         }
       } catch (e) {}
       if (job.extra && job.extra.expPlan && job.extra.expPlan.forced && job.extra.expPlan.forced.length) note = ' · 🔧 특화 지침 지정 반영: ' + job.extra.expPlan.forced.join(', ');
@@ -3339,22 +3348,35 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
       if (problems.length) alert((fatal ? '작업을 중단했어요.\n\n' : '') + (okNames.length ? '✅ 작성 완료: ' + okNames.join(', ') + '\n\n' : '') + '아래 공고는 작성하지 못했어요.\n\n' + problems.join('\n') + (problems.some(p => p.includes('문항')) ? '\n\n문항을 찾지 못한 공고는 해당 공고를 열어 오른쪽 화면에 자소서 문항을 직접 붙여넣은 뒤 다시 작성해 주세요.' : ''));
     }
 
+    // 특화 지침에 이름이 나온 경험 찾기. "N번 문항"이 함께 적혀 있으면 qi(0부터)도 돌려준다.
+    // 경험 제목의 단어(대소문자 무시) 중 다른 경험 제목에 없는 단어가 지침에 있으면 그 경험을 언급한 것으로 본다.
+    function specMentions(spec) {
+      const out = [];
+      if (!spec) return out;
+      const exps = state.experiences || [];
+      const toks = e => String(e.title || '').toLowerCase().split(/[^0-9a-z가-힣]+/).filter(t => t.length >= 3);
+      const df = {}; exps.forEach(e => new Set(toks(e)).forEach(t => { df[t] = (df[t] || 0) + 1; }));
+      const segs = String(spec).toLowerCase().split(/\n+|(?=\s\d+\.\s*\[)/).filter(x => x.trim());
+      segs.forEach(seg => {
+        const m = seg.match(/(\d)\s*번\s*문항/);
+        const qi = m ? Number(m[1]) - 1 : null;
+        const cand = exps.filter(e => { const t = toks(e).filter(x => df[x] === 1 && seg.includes(x)); return t.some(x => x.length >= 4) || t.length >= 2; });
+        if (cand.length !== 1) return; // 모호하면 건드리지 않는다
+        const prev = out.find(o => String(o.exp.id) === String(cand[0].id));
+        if (prev) { if (prev.qi == null && qi != null) prev.qi = qi; return; }
+        out.push({ exp: cand[0], qi });
+      });
+      return out;
+    }
     // 특화 지침이 "N번 문항 ... 경험명" 식으로 경험을 지정하면 그 경험을 해당 문항의 중심 경험으로 우선 배정한다
     function applySpecOverrides(expPlan, questions, spec) {
       const forced = [];
       if (!expPlan || !spec) return forced;
-      const exps = state.experiences || [];
-      const toks = e => String(e.title || '').split(/[^0-9A-Za-z가-힣]+/).filter(t => t.length >= 3);
-      const df = {}; exps.forEach(e => new Set(toks(e)).forEach(t => { df[t] = (df[t] || 0) + 1; }));
-      const segs = String(spec).split(/\n+|(?=\s\d+\.\s*\[)/).filter(x => x.trim());
-      segs.forEach(seg => {
-        const m = seg.match(/(\d)\s*번\s*문항/); if (!m) return;
-        const qi = Number(m[1]) - 1; if (!(qi >= 0 && qi < expPlan.items.length)) return;
-        const cand = exps.filter(e => { const t = toks(e).filter(x => df[x] === 1 && seg.includes(x)); return t.some(x => x.length >= 4) || t.length >= 2; });
-        if (cand.length !== 1) return; // 모호하면 건드리지 않는다
-        const e = cand[0], it = expPlan.items[qi];
+      specMentions(spec).forEach(({ exp: e, qi }) => {
+        if (qi == null || !(qi >= 0 && qi < expPlan.items.length)) return;
+        const it = expPlan.items[qi];
         if (it.primary && String(it.primary.id) === String(e.id)) return;
-        // 다른 문항의 중심 경험이면 이동 방지: 이미 다른 문항 중심이면 그대로 둔다
+        // 이미 다른 문항의 중심 경험이면 옮기지 않는다
         if (expPlan.items.some((o, k) => k !== qi && o.primary && String(o.primary.id) === String(e.id))) return;
         const old = it.primary;
         it.primary = { id: String(e.id), title: e.title, score: it.primary ? it.primary.score : 0, forced: true };
@@ -5109,7 +5131,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v79',date:'12-11 14:00'};
+    const APP_BUILD = {v:'v80',date:'12-11 14:11'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
