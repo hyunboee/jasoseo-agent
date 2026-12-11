@@ -650,7 +650,18 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       el.style.cursor = mode === 'pan' ? 'move' : 'grabbing';
       const move = (e) => {
         const dx = e.clientX - sx, dy = e.clientY - sy; sx = e.clientX; sy = e.clientY;
-        if (mode === 'rot') { const d = dx * 0.006; rot.theta += d; rot.vel = d; applyRot(); }
+        if (mode === 'rot') {
+          // 잡은 지점이 커서를 따라가도록: 회전 중심 기준 각도의 변화량을 그대로 쓴다
+          // (위쪽을 오른쪽으로 끌면 시계방향, 아래쪽을 오른쪽으로 끌면 반시계방향)
+          const r2 = el.getBoundingClientRect();
+          const c = network.canvasToDOM({ x: rot.cx, y: rot.cy });
+          const px = e.clientX - r2.left - c.x, py = e.clientY - r2.top - c.y;
+          const qx = px - dx, qy = py - dy;                      // 이번 이동 직전의 커서 위치
+          let d;
+          if (Math.hypot(px, py) < 24 || Math.hypot(qx, qy) < 24) d = dx * 0.006;   // 중심 근처는 각도가 불안정 → 가로 이동량으로
+          else { d = Math.atan2(py, px) - Math.atan2(qy, qx); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; }
+          rot.theta += d; rot.vel = d; applyRot();
+        }
         else { const v = network.getViewPosition(), k = network.getScale(); network.moveTo({ position: { x: v.x - dx / k, y: v.y - dy / k }, animation: false }); }
       };
       const up = () => {
@@ -933,7 +944,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     open, extractSelected, ask: onAsk, buildGraph, compStats,
     _ask: onAsk,
     _toggleSpin() { rot.auto = !rot.auto; const b = $('kg-spin'); if (b) b.textContent = rot.auto ? '🌌 자동 회전 켜짐' : '🌌 자동 회전 꺼짐'; },
-    _debug() { return { theta: rot.theta, vel: rot.vel, auto: rot.auto }; },
+    _debug() { const c = network && network.canvasToDOM ? network.canvasToDOM({ x: rot.cx, y: rot.cy }) : null; return { theta: rot.theta, vel: rot.vel, auto: rot.auto, cx: c && c.x, cy: c && c.y }; },
     _filter() { renderJobList(); },
     _toggleFilter() { $('kg-filter-panel').classList.toggle('hidden'); updateFilterLabel(); },
     _toggle(id, on) { on ? checked.add(id) : checked.delete(id); renderJobList(); },
