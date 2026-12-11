@@ -612,6 +612,7 @@
           <p class="text-[11px] text-slate-500 leading-relaxed mt-0.5">공고 원문·JD 이미지·기업 동향·문항·내 경험에서 역량과 관계를 뽑아 하나의 그래프로 잇습니다. 공고 1건당 Gemini 1회.</p>
         </div>
         <button id="kg-btn-extract" onclick="KG.extractSelected()" class="w-full px-3 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">🕸️ 그래프 추출</button>
+        <div id="kg-plan" class="text-[10px] text-indigo-600 font-semibold"></div>
         <div id="kg-progress" class="text-[10px] text-slate-500 min-h-[14px]"></div>
         <div class="flex gap-2 text-[10px] font-bold">
           <button onclick="KG._checkAll(true)" class="text-indigo-600">모두 선택</button>
@@ -1078,15 +1079,15 @@
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v98"></script>
-  <script src="coach.js?v=v98"></script>
-  <script src="graph.js?v=v98"></script>
-  <script src="match.js?v=v98"></script>
-  <script src="runfx.js?v=v98"></script>
+  <script src="app.js?v=v99"></script>
+  <script src="coach.js?v=v99"></script>
+  <script src="graph.js?v=v99"></script>
+  <script src="match.js?v=v99"></script>
+  <script src="runfx.js?v=v99"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v98',date:'12-11 16:12'};
+    const APP_BUILD = {v:'v99',date:'12-11 16:13'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';

@@ -457,9 +457,12 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
         </span></label>`;
     }).join('');
     const n = [...checked].filter(id => jobs.some(j => j.id === id && jobStatus(j) !== 'ok')).length;  // 보이는 공고 기준
-    const expNeed = !cache.exps || cache.exps.fp !== expFingerprint() ? 1 : 0;
+    const hasExps = (state.experiences || []).some(e => e && (e.title || e.a));
+    const expNeed = hasExps && (!cache.exps || cache.exps.fp !== expFingerprint()) ? 1 : 0;
     const btn = $('kg-btn-extract');
     btn.textContent = n + expNeed ? `🕸️ 그래프 추출 (Gemini ${n + expNeed}회)` : '🕸️ 그래프 추출 (변경 없음)';
+    btn.title = n + expNeed ? `공고 ${n}회 + 경험 창고 역량 추출 ${expNeed}회 (경험을 바꾸지 않으면 다음부터 생략)` : '';
+    const pr = $('kg-plan'); if (pr) pr.textContent = n + expNeed ? `공고 ${n}회 + 경험 창고 ${expNeed}회` : '';
     btn.disabled = busy;
     const sel = $('kg-focus');
     const cur = sel.value;
@@ -571,7 +574,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     if (busy) return;
     if (!hasKey()) { showToast('먼저 🔑 API 연결에서 Gemini 키를 입력해 주세요.', 'error'); openApiKeyModal(); return; }
     const jobs = filteredJobs().filter(j => checked.has(j.id) && jobStatus(j) !== 'ok');
-    const needExp = !cache.exps || cache.exps.fp !== expFingerprint();
+    const needExp = (state.experiences || []).some(e => e && (e.title || e.a)) && (!cache.exps || cache.exps.fp !== expFingerprint());
     if (!jobs.length && !needExp) { showToast('새로 추출할 공고가 없어요. 그래프를 다시 그렸어요.'); renderAll(); return; }
     busy = true;
     const prog = $('kg-progress');
