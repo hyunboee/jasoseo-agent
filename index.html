@@ -124,6 +124,26 @@
       transition: box-shadow 0.25s ease;
     }
   </style>
+  <style>
+    /* 지식그래프: 우주 테마 배경 */
+    #kg-stage { background:
+      radial-gradient(ellipse 45% 38% at 22% 24%, rgba(124,58,237,.28), transparent 70%),
+      radial-gradient(ellipse 40% 35% at 78% 70%, rgba(14,165,233,.20), transparent 70%),
+      radial-gradient(ellipse 30% 28% at 64% 18%, rgba(236,72,153,.16), transparent 70%),
+      radial-gradient(ellipse at 50% 50%, #0d0b2b 0%, #05050f 70%, #02020a 100%); }
+    #kg-stars { background-image:
+      radial-gradient(1px 1px at 12% 22%, #fff, transparent), radial-gradient(1.5px 1.5px at 78% 14%, #cfe3ff, transparent),
+      radial-gradient(1px 1px at 34% 68%, #fff, transparent), radial-gradient(1px 1px at 64% 82%, #ffe9c4, transparent),
+      radial-gradient(1.5px 1.5px at 90% 56%, #fff, transparent), radial-gradient(1px 1px at 8% 88%, #cfe3ff, transparent),
+      radial-gradient(1px 1px at 50% 40%, #fff, transparent), radial-gradient(1px 1px at 22% 46%, #ffe9c4, transparent);
+      background-size: 380px 330px; opacity: .75; animation: kg-twinkle 7s ease-in-out infinite alternate; }
+    #kg-stars::after { content: ''; position: absolute; inset: 0; background-image:
+      radial-gradient(1px 1px at 70% 30%, #fff, transparent), radial-gradient(1px 1px at 18% 12%, #fff, transparent),
+      radial-gradient(1.5px 1.5px at 44% 90%, #cfe3ff, transparent), radial-gradient(1px 1px at 86% 76%, #fff, transparent);
+      background-size: 270px 410px; opacity: .6; }
+    @keyframes kg-twinkle { from { opacity: .45; } to { opacity: .95; } }
+    @media (prefers-reduced-motion: reduce) { #kg-stars { animation: none; } }
+  </style>
 </head>
 <body data-mpane="left" class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden select-none">
 
@@ -614,6 +634,7 @@
         <button id="kg-btn-extract" onclick="KG.extractSelected()" class="w-full px-3 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">🕸️ 그래프 추출</button>
         <div id="kg-plan" class="text-[10px] text-indigo-600 font-semibold"></div>
         <div id="kg-progress" class="text-[10px] text-slate-500 min-h-[14px]"></div>
+        <div id="kg-exp-stat" class="text-[10px] text-emerald-700 font-semibold"></div>
         <div class="flex gap-2 text-[10px] font-bold">
           <button onclick="KG._checkAll(true)" class="text-indigo-600">모두 선택</button>
           <button onclick="KG._checkAll(false)" class="text-slate-500">선택 해제</button>
@@ -659,9 +680,10 @@
         <button onclick="KG._clearHighlight()" class="ml-auto text-[10px] font-bold text-slate-500 hover:text-slate-800">강조 해제</button>
         <span id="kg-stats" class="text-[10px] text-slate-400"></span>
       </div>
-      <div class="relative flex-1 min-h-0">
+      <div id="kg-stage" class="relative flex-1 min-h-0 overflow-hidden">
+        <div id="kg-stars" class="absolute inset-0 pointer-events-none"></div>
         <div id="kg-canvas" class="absolute inset-0"></div>
-        <div id="kg-busy" class="hidden absolute inset-0 z-10 flex items-center justify-center bg-white/55 pointer-events-none">
+        <div id="kg-busy" class="hidden absolute inset-0 z-10 flex items-center justify-center bg-slate-950/55 pointer-events-none">
           <div class="bg-white rounded-2xl shadow-xl border border-indigo-100 px-6 py-5 flex flex-col items-center gap-2.5 max-w-[80%]">
             <div class="w-9 h-9 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin"></div>
             <div class="text-sm font-bold text-indigo-700">그래프 추출 중…</div>
@@ -669,7 +691,7 @@
             <div class="w-44 h-1.5 rounded-full bg-indigo-100 overflow-hidden"><div id="kg-busy-bar" class="h-full bg-indigo-500 transition-all duration-500" style="width:5%"></div></div>
           </div>
         </div>
-        <div id="kg-empty" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-400 p-6 text-center pointer-events-none">아직 그래프가 없어요. 왼쪽에서 공고를 고르고 [🕸️ 그래프 추출]을 눌러 주세요.</div>
+        <div id="kg-empty" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-300 p-6 text-center pointer-events-none">아직 그래프가 없어요. 왼쪽에서 공고를 고르고 [🕸️ 그래프 추출]을 눌러 주세요.</div>
       </div>
     </section>
 
@@ -1087,15 +1109,15 @@
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v105"></script>
-  <script src="coach.js?v=v105"></script>
-  <script src="graph.js?v=v105"></script>
-  <script src="match.js?v=v105"></script>
-  <script src="runfx.js?v=v105"></script>
+  <script src="app.js?v=v106"></script>
+  <script src="coach.js?v=v106"></script>
+  <script src="graph.js?v=v106"></script>
+  <script src="match.js?v=v106"></script>
+  <script src="runfx.js?v=v106"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v105',date:'12-11 16:37'};
+    const APP_BUILD = {v:'v106',date:'12-11 16:42'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';

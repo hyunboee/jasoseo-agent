@@ -17,17 +17,18 @@
   const EMB_MIN = 0.45;        // 이 유사도 미만은 시작 노드로 쓰지 않는다
   const CONCURRENCY = 2;
 
+  // 우주(밤하늘) 테마: 모든 노드를 빛나는 점으로 그리고, 종류는 색과 크기로 구분한다
   const GROUPS = {
-    job:     { label: '공고',       color: '#4f46e5', shape: 'box',     font: '#ffffff' },
-    company: { label: '회사',       color: '#0f172a', shape: 'box',     font: '#ffffff' },
-    role:    { label: '직무',       color: '#0891b2', shape: 'ellipse', font: '#ffffff' },
-    comp:    { label: '역량·기술',  color: '#f59e0b', shape: 'dot',     font: '#1e293b' },
-    talent:  { label: '인재상',     color: '#db2777', shape: 'dot',     font: '#1e293b' },
-    trend:   { label: '기업 동향',  color: '#64748b', shape: 'diamond', font: '#1e293b' },
-    pay:     { label: '처우',       color: '#16a34a', shape: 'diamond', font: '#1e293b' },
-    cond:    { label: '근무조건',   color: '#94a3b8', shape: 'triangle', font: '#1e293b' },
-    question:{ label: '자소서 문항', color: '#7c3aed', shape: 'square',  font: '#1e293b' },
-    exp:     { label: '내 경험',    color: '#059669', shape: 'star',    font: '#1e293b' },
+    job:     { label: '공고',       color: '#818cf8', size: 28 },
+    company: { label: '회사',       color: '#f8fafc', size: 24 },
+    role:    { label: '직무',       color: '#22d3ee', size: 16 },
+    comp:    { label: '역량·기술',  color: '#fbbf24', size: 0 },
+    talent:  { label: '인재상',     color: '#f472b6', size: 14 },
+    trend:   { label: '기업 동향',  color: '#94a3b8', size: 12 },
+    pay:     { label: '처우',       color: '#4ade80', size: 12 },
+    cond:    { label: '근무조건',   color: '#7c8aa5', size: 10 },
+    question:{ label: '자소서 문항', color: '#c4b5fd', size: 15 },
+    exp:     { label: '내 경험',    color: '#34d399', size: 21 },
   };
 
   let network = null, visData = null;
@@ -188,12 +189,35 @@ JSON 만 출력:
     const data = await geminiCall(`아래는 지원자의 경험(STAR) 목록입니다. 경험마다 그 경험이 보여 주는 역량·기술을 2~6개 뽑으세요.
 name 은 2~15자의 짧은 일반 명사로 정규화하고, 같은 뜻이면 다음 채용공고 역량 이름을 그대로 쓰세요: ${known.length ? known.join(', ') : '(없음)'}
 evidence 는 경험에서 그 역량이 드러난 부분을 40자 이내로. 경험에 없는 역량은 만들지 마세요.
+위 채용공고 역량 목록에 뜻이 맞는 것이 있으면 반드시 그 이름 그대로 쓰고, 목록에 정말 없을 때만 새 이름을 쓰세요.
 
 ${JSON.stringify(exps.map(e => ({ id: String(e.id), title: e.title, s: e.s, a: e.a, r: e.r })))}
 
 JSON 만 출력: {"items":[{"id":"경험 id 그대로","summary":"경험 한 줄 요약(50자 이내)","competencies":[{"name":"","evidence":""}]}]}`,
       { json: true, label: '🕸️ 지식그래프 › 경험 창고 역량 추출', ctx: `경험 ${exps.length}개` });
-    cache.exps = { fp: expFingerprint(), at: new Date().toISOString(), data };
+    // AI 가 돌려준 id 가 달라도 경험과 짝지을 수 있게: id → 제목 → 순서 순으로 찾아 id 를 바로잡아 저장한다
+    const items = Array.isArray(data.items) ? data.items : [];
+    const used = new Set();
+    items.forEach((it, i) => {
+      let e = exps.find(x => String(x.id) === String(it.id) && !used.has(String(x.id)));
+      if (!e && it.title) e = exps.find(x => norm(x.title) === norm(it.title) && !used.has(String(x.id)));
+      if (!e && items.length === exps.length && !used.has(String(exps[i].id))) e = exps[i];
+      if (e) { it.id = String(e.id); used.add(String(e.id)); } else it.id = '';
+    });
+    cache.exps = { fp: expFingerprint(), at: new Date().toISOString(), data: { items: items.filter(it => it.id) }, total: exps.length };
+  }
+  // 경험 창고가 공고 역량과 얼마나 이어졌는지 (화면 표시용)
+  function expStat() {
+    const items = cache.exps?.data?.items;
+    if (!items) return '';
+    let comps = 0, linked = 0;
+    for (const e of graph.edges) {
+      if (!e.from.startsWith('exp:') || e.label !== '보유') continue;
+      comps++;
+      if (neighbors(e.to).some(x => x.id.startsWith('job:'))) linked++;
+    }
+    const total = cache.exps.total ?? items.length;
+    return `경험 ${total}개 중 ${items.length}개 분석 · 뽑힌 역량 ${comps}개 · 공고 역량과 연결 ${linked}개`;
   }
 
   // ---------- ② 그래프 만들기 (추출 결과 → 노드·간선, API 호출 없음) ----------
@@ -544,6 +568,44 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     return ids.filter(id => !hiddenGroups.has(graph.nodes.get(id).group));
   }
 
+  // 노드 위치는 한 번 잡아 두고(물리 효과 끔) 저장한다 → 튕기거나 흔들리지 않고, 다시 열어도 같은 모양
+  const POS_KEY = 'jasoseo_kg_pos_v1';
+  let pos = (() => { try { return JSON.parse(localStorage.getItem(POS_KEY)) || {}; } catch (e) { return {}; } })();
+  function savePos() {
+    if (!network) return;
+    try { Object.assign(pos, network.getPositions()); localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (e) {}
+  }
+  function edgeStyle(e, i, ids) {
+    const sel = selectedNodeId;
+    const dim = highlighted.size && !(highlighted.has(e.from) && highlighted.has(e.to));
+    const near = sel && (e.from === sel || e.to === sel);
+    const hot = highlighted.size && !dim;
+    const base = e.label === '필수' ? 'rgba(251,113,133,0.55)' : e.label === '보유' ? 'rgba(52,211,153,0.5)' : 'rgba(165,180,252,0.22)';
+    return {
+      id: 'e' + i, from: e.from, to: e.to, arrows: '',
+      label: (near || hot) ? e.label : '',
+      color: { color: dim ? 'rgba(148,163,184,0.06)' : (near || hot) ? 'rgba(226,232,240,0.85)' : base, highlight: 'rgba(255,255,255,0.9)', hover: 'rgba(255,255,255,0.7)' },
+      dashes: e.label === '우대', width: (near || hot) ? 1.8 : (e.label === '필수' ? 1.3 : 0.8),
+      smooth: { type: 'continuous', roundness: 0.35 },
+      font: { size: 10, color: '#e2e8f0', strokeWidth: 3, strokeColor: '#05061a', align: 'middle' },
+    };
+  }
+  function nodeStyle(id, degree) {
+    const n = graph.nodes.get(id), g = GROUPS[n.group];
+    const hl = highlighted.size === 0 || highlighted.has(id);
+    const hot = highlighted.has(id) || id === selectedNodeId;
+    const size = n.group === 'comp' ? 12 + Math.min(20, (degree.get(id) || 0) * 3.5) : g.size;
+    return {
+      id, label: n.label, group: n.group, shape: 'dot', size: hot ? size + 4 : size,
+      color: { background: g.color, border: hot ? '#ffffff' : g.color, highlight: { background: g.color, border: '#ffffff' }, hover: { background: g.color, border: '#ffffff' } },
+      borderWidth: hot ? 3 : 0,
+      shadow: { enabled: hl, color: g.color + (hot ? 'ff' : 'cc'), size: hot ? 46 : 30, x: 0, y: 0 },
+      opacity: hl ? 1 : 0.14,
+      font: { color: hl ? '#e2e8f0' : 'rgba(226,232,240,0.25)', size: n.group === 'job' || n.group === 'company' ? 16 : 13, face: 'ui-sans-serif, system-ui, "Malgun Gothic", sans-serif', strokeWidth: 3, strokeColor: '#05061a', multi: false },
+      title: `${g.label}: ${n.label.replace('\n', ' · ')}`,
+      ...(pos[id] ? { x: pos[id].x, y: pos[id].y, fixed: { x: true, y: true } } : {}),
+    };
+  }
   function renderGraph() {
     const el = $('kg-canvas');
     if (!el || !window.vis) return;
@@ -551,43 +613,52 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     const ids = new Set(visibleIds());
     const degree = new Map();
     graph.edges.forEach(e => { degree.set(e.from, (degree.get(e.from) || 0) + 1); degree.set(e.to, (degree.get(e.to) || 0) + 1); });
-    const nodes = [...ids].map(id => {
-      const n = graph.nodes.get(id), g = GROUPS[n.group];
-      const hl = highlighted.size === 0 || highlighted.has(id);
-      return {
-        id, label: n.label, group: n.group, shape: g.shape,
-        value: n.group === 'comp' ? 1 + (degree.get(id) || 0) : undefined,
-        size: n.group === 'comp' ? undefined : 14,
-        color: { background: g.color, border: highlighted.has(id) ? '#dc2626' : g.color, highlight: { background: g.color, border: '#dc2626' } },
-        borderWidth: highlighted.has(id) ? 4 : 1,
-        opacity: hl ? 1 : 0.18,
-        font: { color: ['dot', 'star', 'diamond', 'triangle', 'square'].includes(g.shape) ? '#1e293b' : g.font, size: 12, multi: false },
-        title: `${g.label}: ${n.label}`,
-      };
-    });
-    const edges = graph.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map((e, i) => ({
-      id: 'e' + i, from: e.from, to: e.to, label: e.label, arrows: 'to',
-      color: { color: highlighted.size && !(highlighted.has(e.from) && highlighted.has(e.to)) ? '#e2e8f0' : (e.label === '필수' ? '#dc2626' : e.label === '보유' ? '#059669' : '#94a3b8') },
-      dashes: e.label === '우대', font: { size: 9, color: '#64748b', strokeWidth: 0 }, width: e.label === '필수' ? 2 : 1,
-    }));
+    const nodes = [...ids].map(id => nodeStyle(id, degree));
+    const edges = graph.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map((e, i) => edgeStyle(e, i, ids));
     $('kg-empty').classList.toggle('hidden', nodes.length > 0);
+    if ($('kg-exp-stat')) { const t = expStat(); $('kg-exp-stat').textContent = t ? '🧩 ' + t : ''; }
     $('kg-stats').textContent = `노드 ${nodes.length} · 관계 ${edges.length}` + (graph.nodes.size !== nodes.length ? ` (전체 노드 ${graph.nodes.size})` : '');
+    const fresh = nodes.some(n => !pos[n.id]);   // 위치가 아직 없는 노드가 있으면 한 번만 배치한다
     if (!network) {
       visData = { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) };
       network = new vis.Network(el, visData, {
-        physics: { solver: 'forceAtlas2Based', forceAtlas2Based: { gravitationalConstant: -60, springLength: 110 }, stabilization: { iterations: 200 } },
-        interaction: { hover: true, tooltipDelay: 150 },
-        nodes: { scaling: { min: 8, max: 34, label: { enabled: true, min: 11, max: 18 } } },
+        physics: { enabled: fresh, solver: 'forceAtlas2Based', forceAtlas2Based: { gravitationalConstant: -70, springLength: 120, springConstant: 0.05, damping: 0.6, avoidOverlap: 0.6 }, stabilization: { iterations: 350, updateInterval: 50, fit: true } },
+        interaction: { hover: true, tooltipDelay: 120, hideEdgesOnDrag: false, dragNodes: true },
+        nodes: { shape: 'dot' },
+        edges: { selectionWidth: 0 },
       });
       network.on('click', p => selectNode(p.nodes[0] || null));
+      network.on('dragEnd', savePos);
+      network.on('stabilizationIterationsDone', settle);
     } else {
       visData.nodes.clear(); visData.edges.clear();
       visData.nodes.add(nodes); visData.edges.add(edges);
+      if (fresh) { network.setOptions({ physics: { enabled: true } }); network.stabilize(300); }
     }
+    if (!fresh && network) network.setOptions({ physics: { enabled: false } });
+  }
+  // 배치가 끝나면 물리 효과를 끄고 위치를 고정·저장한다
+  function settle() {
+    if (!network || !visData) return;
+    network.setOptions({ physics: { enabled: false } });
+    savePos();
+    visData.nodes.update(visData.nodes.getIds().map(id => ({ id, fixed: false })));
+    network.fit({ animation: { duration: 500, easingFunction: 'easeInOutQuad' } });
+  }
+  function restyle() {
+    // 노드를 누르거나 강조가 바뀔 때: 위치는 그대로 두고 색·라벨만 바꾼다
+    if (!network || !visData) return;
+    const degree = new Map();
+    graph.edges.forEach(e => { degree.set(e.from, (degree.get(e.from) || 0) + 1); degree.set(e.to, (degree.get(e.to) || 0) + 1); });
+    const ids = new Set(visData.nodes.getIds());
+    visData.nodes.update([...ids].filter(id => graph.nodes.has(id)).map(id => { const s = nodeStyle(id, degree); delete s.x; delete s.y; delete s.fixed; return s; }));
+    const edges = graph.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map((e, i) => edgeStyle(e, i, ids));
+    visData.edges.update(edges);
   }
 
   function selectNode(id) {
     selectedNodeId = id;
+    restyle();
     const box = $('kg-detail');
     if (!id || !graph.nodes.has(id)) { box.innerHTML = '<p class="text-[11px] text-slate-400">그래프에서 노드를 누르면 설명과 연결이 보이고, 채팅 질문의 출발점이 됩니다.</p>'; return; }
     const n = graph.nodes.get(id), g = GROUPS[n.group];
@@ -741,7 +812,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       $('kg-chat-send').textContent = '보내기';
       saveChat();
       renderChat();
-      renderGraph();
+      restyle();
     }
   }
 
@@ -778,8 +849,8 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       if (!visData.nodes.get(id)) { setFocus(''); renderChat(); $('kg-focus').value = ''; hiddenGroups.delete(graph.nodes.get(id).group); renderLegend(); renderGraph(); }
       network.selectNodes([id]); network.focus(id, { scale: 1.2, animation: true }); selectNode(id);
     },
-    _highlight(i) { const m = chat[i]; highlighted = new Set((m && (m.cited?.length ? m.cited : m.ctxIds)) || []); renderGraph(); },
-    _clearHighlight() { highlighted = new Set(); renderGraph(); },
+    _highlight(i) { const m = chat[i]; highlighted = new Set((m && (m.cited?.length ? m.cited : m.ctxIds)) || []); restyle(); },
+    _clearHighlight() { highlighted = new Set(); restyle(); },
     _openJob(id) { switchMainTab('jobs'); if (typeof openJobFromList === 'function') openJobFromList(id); },
     _clearChat() { chat.length = 0; saveChat(); highlighted = new Set(); renderChat(); renderGraph(); },
     _reset() {
