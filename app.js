@@ -3647,7 +3647,7 @@ ${userInstruction}
       const fresh = state.jobs.filter(j => !isTrashed(j) && Date.parse(j.createdAt || '') > since)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
       if (!fresh.length) { try { localStorage.setItem('jasoseo_newjobs_seen_' + newJobsAcct, new Date().toISOString()); } catch (e) {} return; }
-      const rows = fresh.slice(0, 8).map(j => `<li class="py-1 border-b border-slate-100 last:border-0"><b>${escapeHtml(j.company || '')}</b> · ${escapeHtml(j.role || '')}<span class="text-slate-400">${j.deadline ? ' · ~' + escapeHtml(j.deadline) : ''}</span></li>`).join('');
+      const rows = fresh.slice(0, 8).map(j => `<li class="py-1 border-b border-slate-100 last:border-0 flex items-center gap-1.5">${scaleBadge(j) || '<span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-white text-slate-400 border border-dashed border-slate-300">미상</span>'}<span class="min-w-0"><b>${escapeHtml(j.company || '')}</b> · ${escapeHtml(j.role || '')}<span class="text-slate-400">${j.deadline ? ' · ~' + escapeHtml(j.deadline) : ''}</span></span></li>`).join('');
       document.getElementById('newjobs-body').innerHTML = `<div class="mb-2 font-bold text-slate-800">${last ? '마지막으로 확인한 뒤' : '최근 2일 동안'} <span class="text-indigo-600">${fresh.length}건</span>이 새로 들어왔어요.</div><ul>${rows}</ul>${fresh.length > 8 ? `<div class="mt-1 text-slate-500">… 외 ${fresh.length - 8}건</div>` : ''}`;
       document.getElementById('newjobs-modal').classList.remove('hidden');
     }
