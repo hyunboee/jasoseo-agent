@@ -7,6 +7,7 @@ on:
       - index.html
       - app.js
       - runfx.js
+      - graph.js
       - coach.js
       - match.js
       - version.json
@@ -36,7 +37,7 @@ jobs:
       - name: Prepare site
         run: |
           mkdir site
-          cp index.html app.js runfx.js config.js coach.js match.js version.json site/
+          cp index.html app.js runfx.js graph.js config.js coach.js match.js version.json site/
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

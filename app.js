@@ -1305,6 +1305,7 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
       document.getElementById('view-jobs').classList.toggle('hidden', tab !== 'jobs');
       document.getElementById('view-calendar').classList.toggle('hidden', tab !== 'calendar');
       document.getElementById('view-exp').classList.toggle('hidden', tab !== 'exp');
+      document.getElementById('view-graph').classList.toggle('hidden', tab !== 'graph');
       document.getElementById('view-sources').classList.toggle('hidden', tab !== 'sources');
       document.getElementById('view-history').classList.toggle('hidden', tab !== 'history');
 
@@ -1314,6 +1315,7 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
       document.getElementById('tab-jobs').className = tab === 'jobs' ? activeClass : inactiveClass;
       document.getElementById('tab-calendar').className = tab === 'calendar' ? activeClass : inactiveClass;
       document.getElementById('tab-exp').className = tab === 'exp' ? activeClass : inactiveClass;
+      document.getElementById('tab-graph').className = tab === 'graph' ? activeClass : inactiveClass;
       document.getElementById('tab-sources').className = tab === 'sources' ? activeClass : inactiveClass;
       document.getElementById('tab-history').className = tab === 'history' ? activeClass : inactiveClass;
 
@@ -1321,6 +1323,7 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
       updateMobileNav();
       if (tab === 'calendar') renderCalendarView();
       if (tab === 'exp') renderExperiences();
+      if (tab === 'graph' && window.KG) KG.open();
       if (tab === 'sources') loadCrawlSources();
       if (tab === 'history') loadCrawlHistory();
     }
