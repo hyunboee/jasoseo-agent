@@ -446,6 +446,7 @@ JSON 만 출력: {"items":[{"id":"경험 id 그대로","summary":"경험 한 줄
 - 근거로 쓴 노드는 문장 끝에 [N3]처럼 번호를 붙이세요. 그래프에 없는 내용은 추측하지 말고 "그래프에 없음"이라고 말하세요.
 - 공고 간 비교, 공통 역량, 내 경험과 공고 요구 역량의 연결·부족한 부분을 짚어 주면 좋습니다.
 - 한국어로, 핵심부터 간결하게. 필요하면 목록을 쓰세요.
+- 답변 맨 끝에 새 줄로 ###NEXT### 를 쓰고, 그 뒤에 이어서 물어볼 만한 질문 3개를 JSON 배열로만 쓰세요(각 40자 이내, 이 그래프로 답할 수 있는 질문, 방금 한 질문과 겹치지 않게). 예: ###NEXT### ["질문1","질문2","질문3"]
 
 ${focusJob && graph.nodes.has('job:' + focusJob) ? '[대상 공고] ' + graph.nodes.get('job:' + focusJob).label.replace('\n', ' / ') + ' — 이 공고에 대한 질문입니다. 다른 공고 이야기는 비교를 요청받았을 때만 하세요.' : globalSummary()}
 
@@ -455,9 +456,20 @@ ${seeds.size ? ctx.text : '(질문과 직접 이어지는 노드를 찾지 못�
 ${history ? '[이전 대화]\n' + history + '\n' : ''}
 [질문] ${question}`;
     const answer = await geminiCall(prompt, { json: false, label: '🕸️ 지식그래프 › 채팅 답변', ctx: question.slice(0, 40) });
-    const cited = [...new Set([...answer.matchAll(/N(\d+)/g)].map(m => Number(m[1])))]
+    // 답변 끝의 ###NEXT### 뒤 JSON 은 화면 문구에서 떼어 내 '다음 질문 추천'으로 쓴다
+    let follow = [];
+    const ni = answer.indexOf('###NEXT###');
+    let shown = answer;
+    if (ni >= 0) {
+      shown = answer.slice(0, ni).trim();
+      try {
+        const arr = JSON.parse(answer.slice(ni + 10).replace(/```json|```/g, '').trim());
+        if (Array.isArray(arr)) follow = arr.map(x => String(x || '').trim()).filter(Boolean).slice(0, 3);
+      } catch (e) {}
+    }
+    const cited = [...new Set([...shown.matchAll(/N(\d+)/g)].map(m => Number(m[1])))]
       .map(k => ctx.list[k - 1]?.id).filter(Boolean);
-    return { answer, cited, seeds: [...seeds.keys()], ctxIds: [...dist.keys()], embNote };
+    return { answer: shown, follow, cited, seeds: [...seeds.keys()], ctxIds: [...dist.keys()], embNote };
   }
 
   // ---------- 화면 ----------
@@ -607,7 +619,8 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       const chips = (m.cited || []).filter(id => graph.nodes.has(id)).map(id => `<button onclick="KG._focusNode('${esc(id)}')" class="px-1.5 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-[10px] text-indigo-700 mr-1 mb-1">${esc(graph.nodes.get(id).label.replace('\n', ' '))}</button>`).join('');
       return `<div class="max-w-[95%] px-3 py-2 rounded-2xl rounded-bl-sm bg-white border border-slate-200 text-xs text-slate-800 whitespace-pre-wrap">${body}
         ${chips ? `<div class="mt-2 pt-2 border-t border-slate-100"><span class="text-[10px] text-slate-400 mr-1">근거 노드</span>${chips}<button onclick="KG._highlight(${i})" class="text-[10px] font-bold text-indigo-600">그래프에 표시</button></div>` : ''}
-        ${m.note ? `<div class="mt-1 text-[10px] text-amber-600">${esc(m.note)}</div>` : ''}</div>`;
+        ${m.note ? `<div class="mt-1 text-[10px] text-amber-600">${esc(m.note)}</div>` : ''}
+        ${(i === chat.length - 1 && (m.follow || []).length) ? `<div class="mt-2 pt-2 border-t border-slate-100 space-y-1"><div class="text-[10px] font-bold text-slate-400">이어서 물어볼 만한 질문</div>${m.follow.map(q => `<button onclick="KG._ask(this.textContent)" class="block w-full text-left px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 text-[11px]">${esc(q)}</button>`).join('')}</div>` : ''}</div>`;
     }).join('');
     box.scrollTop = box.scrollHeight;
   }
@@ -663,7 +676,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     $('kg-chat-send').textContent = '…';
     try {
       const r = await ask(q);
-      mine.push({ role: 'ai', text: r.answer, cited: r.cited, ctxIds: r.ctxIds, note: r.embNote });
+      mine.push({ role: 'ai', text: r.answer, follow: r.follow, cited: r.cited, ctxIds: r.ctxIds, note: r.embNote });
       if (mine === chat) highlighted = new Set(r.cited.length ? r.cited : r.ctxIds);
     } catch (e) {
       mine.push({ role: 'ai', text: '⚠️ ' + e.message });
