@@ -991,6 +991,7 @@
         <div id="cp-left" class="flex flex-col min-h-0">
           <div class="flex items-center justify-between mb-1">
             <label class="text-xs font-bold text-slate-700">① 프롬프트 복사 → Claude 채팅에 붙여넣기</label>
+            <button onclick="sendToClaude()" class="text-xs font-bold px-3 py-1 rounded-md bg-indigo-600 text-white hover:bg-indigo-700">🚀 클로드에게 전달</button>
             <button onclick="copyClaudePrompt()" class="text-xs font-bold px-3 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700">📋 프롬프트 복사</button>
           </div>
           <div id="cp-warn" class="hidden mb-1.5 text-[11px] font-bold text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2"></div>
@@ -3167,6 +3168,13 @@ ${JSON.stringify(qs, null, 1)}
       applyClaudePromptExpand();
     }
     function closeClaudePromptModal() { document.getElementById('claude-prompt-modal').classList.add('hidden'); }
+    // 프롬프트를 복사하고 Claude 새 채팅을 연다. (다른 사이트 입력창에 웹이 직접 붙여넣을 수는 없어서, 열린 채팅창에서 Ctrl+V 만 하면 된다)
+    function sendToClaude() {
+      const ta = document.getElementById('cp-prompt');
+      const open = () => { window.open('https://claude.ai/new', '_blank', 'noopener'); showToast('📋 복사했어요. 열린 Claude 새 채팅에서 Ctrl+V(Mac은 ⌘V) 후 전송하세요.', 'success'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(open, () => { ta.select(); document.execCommand('copy'); open(); });
+      else { ta.select(); document.execCommand('copy'); open(); }
+    }
     function copyClaudePrompt() {
       const ta = document.getElementById('cp-prompt');
       const done = () => showToast('📋 프롬프트를 복사했어요. Claude 채팅에 붙여넣으세요.', 'success');
@@ -5170,7 +5178,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v85',date:'12-11 14:42'};
+    const APP_BUILD = {v:'v86',date:'12-11 14:51'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
