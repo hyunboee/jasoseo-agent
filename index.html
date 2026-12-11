@@ -4391,6 +4391,31 @@ ${userInstruction}
     function expMark(text) {
       return escapeHtml(text || '').replace(/\(\s*확인\s*필요[^)]*\)/g, m => `<mark class="bg-amber-100 text-amber-900 rounded px-0.5">${m}</mark>`);
     }
+    // 수치가 비어 있는 경험에 던지는 질문(경험 내용의 키워드로 어떤 수치를 말하면 되는지 안내)
+    function expFillQuestion(exp, todos) {
+      if (todos && todos.length) return `이 경험에서 확인이 필요하다고 표시된 항목 — ${todos.join(' / ')} — 은(는) 얼마였나요?`;
+      const t = [exp.title, exp.s, exp.a, exp.r].join(' ');
+      const has = re => re.test(t);
+      let q;
+      if (has(/행사|부스|축제|팝업|모금|기부|프로모션|전시|홍보/)) q = '행사·부스 기준으로 말해 주세요: 참여·방문 인원, 모금액이나 판매량, 진행 기간, 함께한 팀 인원, 준비에 쓴 시간이 어느 정도였나요?';
+      else if (has(/공모전|대회|경진|제작|설계|출품/)) q = '팀 인원, 준비·제작 기간(주·시간), 전체 참가팀 수 대비 결과(순위·수상), 내가 맡은 작업 비중은 어땠나요?';
+      else if (has(/인턴|계약직|아르바이트|근무|현장|감리|대리점/)) q = '근무 기간, 하루·주당 근무 시간, 응대·접촉한 고객이나 배포한 전단지 수, 그 결과 얻은 방문 약속·계약 건수는 얼마였나요?';
+      else if (has(/분석|데이터|크롤링|VOC|리뷰|모델링|자동화|에이전트|대시보드/)) q = '분석한 데이터 건수(리뷰·댓글 수), 팀 인원, 걸린 기간, 자동화로 줄인 시간이나 횟수는 얼마였나요?';
+      else if (has(/학생회|동아리|봉사|팀장|PM|운영/)) q = '활동 기간, 팀·참여 인원, 내가 맡은 인원·예산·행사 횟수, 전후 변화(증감률)는 어땠나요?';
+      else q = '이 경험의 기간, 함께한 인원, 횟수·규모, 결과의 전후 변화(증감률·금액·순위) 중 기억나는 숫자는 무엇인가요?';
+      return q;
+    }
+    function expFillSave(id) {
+      const exp = state.experiences.find(e => String(e.id) === String(id)); if (!exp) return;
+      const box = document.getElementById('exp-fill-' + id);
+      const val = (box && box.value || '').trim();
+      if (!val) return showToast('내용을 적어 주세요. 기억나지 않으면 비워 두셔도 됩니다.', 'error');
+      if (!/\d/.test(val)) return showToast('숫자가 들어간 답을 적어 주세요. (예: 120명, 4주, 15% 증가)', 'error');
+      const r = String(exp.r || '').replace(/\(\s*확인\s*필요[^)]*\)/g, '').replace(/\n{3,}/g, '\n\n').replace(/[ \t]+\n/g, '\n').trim();
+      exp.r = (r ? r + '\n' : '') + '- 확인한 수치: ' + val;
+      saveState(); renderExperiences();
+      showToast('✅ 수치를 성과(R)에 반영했어요.', 'success');
+    }
     function renderExperiences() {
       const grid = document.getElementById('exp-grid');
       if (state.experiences.length === 0) {
@@ -4433,6 +4458,14 @@ ${userInstruction}
               <p><strong class="text-slate-900">[A 행동]</strong> ${expMark(exp.a)}</p>
               <p><strong class="text-emerald-700">[R 성과]</strong> ${expMark(exp.r)}</p>
             </div>
+            ${(nums === 0 || todos.length) ? `<div class="mt-1 rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-1.5">
+              <p class="text-[11px] font-bold text-amber-900">💬 ${escapeHtml(expFillQuestion(exp, todos))}</p>
+              <textarea id="exp-fill-${exp.id}" rows="2" class="w-full border border-amber-200 rounded-lg px-2.5 py-1.5 text-xs bg-white" placeholder="예) 참여 120명, 4주간 진행, 팀 5명 중 기획 담당 (기억나는 것만, 숫자를 포함해 주세요)"></textarea>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] text-amber-800/80">저장하면 성과(R) 끝에 "확인한 수치"로 붙고, 해당 확인 필요 표시는 지워집니다.</span>
+                <button onclick="expFillSave('${exp.id}')" class="shrink-0 px-3 py-1 rounded-md text-[11px] font-bold bg-amber-600 text-white hover:bg-amber-700">저장</button>
+              </div>
+            </div>` : ''}
           </div>
         </div>
       `).join('');
@@ -5016,7 +5049,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v75',date:'12-11 13:18'};
+    const APP_BUILD = {v:'v76',date:'12-11 13:22'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
