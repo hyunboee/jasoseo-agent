@@ -127,7 +127,7 @@ JSON 으로만 답하라:
     }
     const dups = dupWarnings(job);
     if (dups.length) h += `<div class="text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">⚠ 같은 경험이 반복돼요<br>${dups.map(esc).join('<br>')}</div>`;
-    if (!locked) h += `<button onclick="Coach.openTab('regen')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">🔁 다른 경험으로 다시 쓰기</button>`;
+    if (!locked) h += `<button onclick="Coach.openTab('regen')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">🔁 다른 경험으로 다시 쓰기</button> <button onclick="Coach.openTab('plan')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200">🧭 경험 배정</button>`;
     bar.innerHTML = h;
   }
 
@@ -661,10 +661,77 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
       <button onclick="Coach.saveSpec()" class="mt-2 text-xs font-bold px-3 py-2 rounded-lg bg-slate-900 text-white">저장</button>`;
   }
 
+  // ===================== 🧭 경험 배정 (문항 ↔ 경험 벡터 매칭) =====================
+  let planSim = null;
+  function expUseCounts() { // 전체 공고(휴지통 제외)에서 경험별 사용 횟수
+    const cnt = {};
+    (state.experiences || []).forEach(e => { cnt[e.title] = 0; });
+    state.jobs.filter(j => !isTrashed(j)).forEach(j => (j.questions || []).forEach(q => {
+      (state.experiences || []).forEach(e => { if (e.title && q.matchedExp && String(q.matchedExp).includes(e.title)) cnt[e.title]++; });
+    }));
+    return cnt;
+  }
+  function scoreBar(sc) {
+    const pct = Math.max(0, Math.min(100, Math.round((sc || 0) * 100)));
+    return `<span class="inline-flex items-center gap-1"><span class="inline-block w-14 h-1.5 bg-slate-200 rounded-full overflow-hidden"><span class="block h-full bg-indigo-500" style="width:${pct}%"></span></span><span class="text-[10px] font-mono text-slate-500">${(sc || 0).toFixed(2)}</span></span>`;
+  }
+  function tabPlan() {
+    const job = getCurrentJob();
+    if (!job) return '<p class="text-xs text-slate-400">먼저 공고를 선택해 주세요.</p>';
+    const qs = job.questions || [];
+    const plan = ex(job).expPlan;
+    let h = `<p class="text-xs text-slate-500 mb-2"><b>${esc(job.company)}</b>의 문항마다 "이 문항이 보려는 역량"을 풀어 쓴 뒤, 경험 창고와 벡터 유사도를 비교해 소재 경험을 배정합니다. 한 공고 안에서 같은 경험을 몰아 쓰지 않도록 코드가 나눠 배정해요. RUN 할 때 자동으로 적용되고, 여기서는 결과 확인과 재계산만 합니다(글은 바뀌지 않아요).</p>`;
+    if (!qs.length) return h + '<p class="text-xs text-slate-400">이 공고에는 아직 문항이 없어요. RUN 하면 문항 추출과 함께 배정됩니다.</p>';
+    h += `<div class="flex flex-wrap gap-1.5 mb-3"><button onclick="Coach.planCompute()" class="text-xs font-bold px-3 py-2 rounded-lg bg-indigo-600 text-white">🧭 ${plan ? '배정 다시 계산' : '배정 계산하기'}</button><button onclick="Coach.planSimilar()" class="text-xs font-bold px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700">🔎 서로 비슷한 경험 찾기</button></div>`;
+    if (plan) {
+      h += `<p class="text-[10px] text-slate-400 mb-2">계산: ${esc(String(plan.at || '').slice(0, 16).replace('T', ' '))} · ${esc(plan.model || '')} · 한 경험 최대 ${plan.cap || 1}회 주 소재 · 점수는 코사인 유사도(1에 가까울수록 비슷)</p>`;
+      h += qs.map((q, qi) => {
+        const it = (plan.byQ || {})[q.id];
+        if (!it) return `<div class="p-3 mb-2 rounded-xl border border-slate-200 bg-white text-xs"><b>${esc(q.title)}</b><div class="text-slate-400 mt-1">배정 기록이 없어요(문항이 바뀌었으면 다시 계산하세요).</div></div>`;
+        const alts = (it.alts || []).filter(Boolean).map(a => `<div class="flex items-center justify-between gap-2 py-0.5"><span class="truncate">${a.id === it.primary?.id ? '⭐ ' : ''}${esc(a.title)}</span><span class="flex items-center gap-1.5 shrink-0">${scoreBar(a.score)}<button onclick="Coach.planUse(${qi},'${esc(a.id)}')" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">이 경험으로 다시 쓰기</button></span></div>`).join('');
+        return `<div class="p-3 mb-2 rounded-xl border border-slate-200 bg-white text-xs">
+          <div class="font-bold mb-0.5">${esc(q.title)}</div>
+          <div class="text-[11px] text-slate-500 mb-1.5">🎯 문항 의도: ${esc(it.intent || '')}</div>
+          <div class="mb-1">주 소재: <b class="text-indigo-700">${esc(it.primary?.title || '-')}</b> ${it.primary ? scoreBar(it.primary.score) : ''}${it.secondary ? ` · 보조: ${esc(it.secondary.title)}` : ''}</div>
+          <div class="text-[11px] text-slate-500 mb-1">현재 글에 쓰인 경험: ${esc(q.matchedExp || '-')}</div>
+          <details class="text-[11px]"><summary class="cursor-pointer text-slate-500">유사도 상위 경험 보기</summary><div class="mt-1">${alts}</div></details></div>`;
+      }).join('');
+    }
+    if (planSim) h += `<div class="p-3 mb-2 rounded-xl border border-amber-200 bg-amber-50 text-xs"><div class="font-bold mb-1">🔎 서로 비슷한 경험 상위 ${planSim.length}쌍</div><p class="text-[11px] text-amber-800 mb-1">점수가 다른 쌍보다 두드러지게 높으면 같은 활동을 나눠 적은 것일 수 있어요. 합칠지는 직접 판단하세요.</p>${planSim.map(p => `<div class="flex items-center justify-between gap-2 py-0.5"><span class="truncate">${esc(p.a)} ↔ ${esc(p.b)}</span>${scoreBar(p.score)}</div>`).join('')}</div>`;
+    const cnt = expUseCounts();
+    const rows = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+    h += `<details class="text-xs mt-2"><summary class="cursor-pointer font-bold text-slate-600">📊 전체 공고에서 경험별 사용 횟수</summary><div class="mt-1 space-y-0.5">${rows.map(([t, n]) => `<div class="flex justify-between gap-2"><span class="truncate ${n === 0 ? 'text-slate-400' : ''}">${esc(t)}</span><span class="font-mono ${n >= 5 ? 'text-amber-600 font-bold' : 'text-slate-500'}">${n}회</span></div>`).join('')}</div></details>`;
+    return h;
+  }
+  async function planCompute() {
+    const job = getCurrentJob(); if (!job || !(job.questions || []).length) return;
+    if (!window.Match) { showToast('배정 모듈을 불러오지 못했어요. 새로고침해 주세요.', 'error'); return; }
+    if (!hasKey()) { showToast('🔑 먼저 [API 연결]에서 Gemini 키를 입력해 주세요.', 'error'); return; }
+    await guard('문항 의도를 풀어 쓰고 경험과 비교하는 중...', async () => {
+      const r = await Match.plan(job, job.questions.map(q => ({ title: q.title, question: q.question, limit: q.limit })));
+      const byQ = {}; job.questions.forEach((q, i) => { if (r.items[i]) byQ[q.id] = r.items[i]; });
+      ex(job).expPlan = { at: r.at, model: r.model, cap: r.cap, byQ };
+      saveState(); renderCoach();
+      showToast('🧭 경험 배정을 계산했어요.', 'success');
+    });
+  }
+  async function planSimilarRun() {
+    if (!window.Match) return;
+    if (!hasKey()) { showToast('🔑 먼저 [API 연결]에서 Gemini 키를 입력해 주세요.', 'error'); return; }
+    await guard('경험끼리 비교하는 중...', async () => { planSim = await Match.similarExps(6); renderCoach(); });
+  }
+  function planUse(qi, expId) { // 해당 문항을 선택하고, 그 경험 하나를 고른 상태로 🔁 다시 쓰기 탭을 연다
+    const job = getCurrentJob(); const q = job && (job.questions || [])[qi]; if (!q) return;
+    selectedQuestionIdx = qi;
+    try { renderAll(); } catch (e) {}
+    regenQid = q.id; regenNote = ''; regenSel = new Set([String(expId)]);
+    coachTab = 'regen'; openCoach();
+  }
+
   // ===================== 모달 / 탭 =====================
   let coachTab = 'iv';
-  const TABS = [['iv', '🎤 경험 인터뷰'], ['rec', '🔥 오늘 추천'], ['gap', '🔍 갭 분석'], ['audit', '🔬 정밀 점검'], ['lib', '📚 문항 라이브러리'], ['regen', '🔁 경험으로 다시 쓰기'], ['prep', '🎙 면접 준비'], ['sub', '📤 제출·결과'], ['style', '✍️ 내 문체'], ['spec', '👤 내 스펙']];
-  const RENDER = { rec: tabRecommend, gap: tabGap, audit: tabAudit, lib: tabLibrary, regen: tabRegen, iv: tabInterview, prep: tabPrep, sub: tabSubmit, style: tabStyle, spec: tabSpec };
+  const TABS = [['iv', '🎤 경험 인터뷰'], ['rec', '🔥 오늘 추천'], ['gap', '🔍 갭 분석'], ['audit', '🔬 정밀 점검'], ['lib', '📚 문항 라이브러리'], ['regen', '🔁 경험으로 다시 쓰기'], ['plan', '🧭 경험 배정'], ['prep', '🎙 면접 준비'], ['sub', '📤 제출·결과'], ['style', '✍️ 내 문체'], ['spec', '👤 내 스펙']];
+  const RENDER = { rec: tabRecommend, gap: tabGap, audit: tabAudit, lib: tabLibrary, regen: tabRegen, plan: tabPlan, iv: tabInterview, prep: tabPrep, sub: tabSubmit, style: tabStyle, spec: tabSpec };
   function renderCoach() {
     const m = $('coach-modal'); if (!m) return;
     $('coach-tabs').innerHTML = TABS.map(([k, l]) => `<button onclick="Coach.tab('${k}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${k === coachTab ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('');
@@ -968,6 +1035,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     audit: runAudit, auditChat: auditToChat,
     lib: (v) => { libQuery = v; const l = libEntries(); const qy = norm(v); const f = qy ? l.filter(o => norm(o.q.question + o.t + o.j.company).includes(qy)) : l; f.sort((a, b) => b.sim - a.sim || (b.sub - a.sub)); $('lib-list').innerHTML = libList(f); },
     useLib,
+    planCompute, planSimilar: planSimilarRun, planUse,
     ivStart, ivSend: () => ivSend(false), ivDone: () => ivSend(true), ivSave, ivAttach, ivUnattach, regenToggle, regenRun, regenNote: v => { regenNote = v; }, ivReset: () => { iv = { msgs: [], star: null, seed: '', seedId: '', files: [] }; ivPending = []; renderCoach(); },
     genIv: genInterview, fbIv: feedbackInterview,
     lock: lockJob, unlock: unlockJob, result: setResult, note: setResultNote,
