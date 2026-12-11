@@ -444,11 +444,6 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     updateFilterLabel();
     if ($('kg-count')) $('kg-count').textContent = `${jobs.length}건` + (jobs.length !== all.length ? ` / 전체 ${all.length}건` : '');
     if (!all.length) { box.innerHTML = '<p class="text-xs text-slate-400">공고가 없어요.</p>'; return; }
-    // 처음 열면 RUN 을 마쳤거나(리서치·문항 있음) 이미 추출했던 공고를 체크해 둔다
-    if (!checked.size && !renderJobList._init) {
-      all.forEach(j => { if ((j.questions || []).length || Object.keys(j.research || {}).length) checked.add(j.id); });
-      renderJobList._init = true;
-    }
     const badge = { ok: '<span class="text-emerald-600">● 추출됨</span>', stale: '<span class="text-amber-600">● 바뀜</span>', none: '<span class="text-slate-400">○ 미추출</span>' };
     if (!jobs.length) box.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">조건에 맞는 공고가 없어요.</p>';
     else box.innerHTML = jobs.map(j => {
