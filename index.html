@@ -1643,7 +1643,7 @@
                   : 'bg-slate-100 text-slate-800 border-slate-300';
                 return `
                   <button onclick="event.stopPropagation(); openJobFromCalendar('${job.id}')" title="${escapeHtml(job.company)} - ${escapeHtml(job.role)} (${job.status})" class="cal-pill w-full text-left px-1.5 py-1 rounded border text-[10px] font-bold truncate hover:opacity-80 transition block ${pillStyle}">
-                    ${scaleDot(job, 8, 'mr-1 align-middle')}[마감] ${escapeHtml(job.company)}
+                    ${scaleDot(job, 8, 'mr-1 align-middle')}${dateStr < todayStr ? '[마감] ' : ''}${escapeHtml(job.company)}
                   </button>
                 `;
               }).join('')}
@@ -4782,7 +4782,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v70',date:'12-11 11:16'};
+    const APP_BUILD = {v:'v71',date:'12-11 11:23'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
