@@ -237,6 +237,7 @@
         </div>
         <p id="run-progress" class="hidden text-[10px] text-indigo-600 font-semibold"></p>
       </div>
+      <div id="job-summary" class="px-3 pt-2 space-y-1.5 empty:hidden"></div>
       <div id="job-list" class="flex-1 overflow-y-auto p-3 space-y-2 select-text"></div>
     </aside>
 
@@ -402,6 +403,7 @@
         <div class="flex items-center gap-2">
           <div id="question-tabs" class="flex gap-2 overflow-x-auto pb-1 min-w-0"></div>
           <button onclick="toggleAddQuestionForm()" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-dashed border-indigo-300 text-indigo-700 hover:bg-indigo-50 transition">＋ 문항 추가</button>
+          <button onclick="openClaudePromptModal()" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-white hover:bg-amber-600 transition" title="Claude 프롬프트 열기">📋 Claude</button>
           <button id="btn-head-toggle" onclick="toggleEditorHead()" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 transition" title="상단 정보(버튼·문항 질문)를 접어 본문을 넓게 봅니다">▲ 접기</button>
         </div>
         <div id="add-question-form" class="hidden mt-2 p-3 rounded-lg border border-indigo-200 bg-indigo-50/50 space-y-2">
@@ -594,9 +596,16 @@
         <h2 class="text-lg font-bold text-slate-900">내 경험 창고 (STAR 에피소드 카드)</h2>
         <p class="text-xs text-slate-500 mt-0.5">각 경험 카드의 [수정] 버튼을 눌러 언제든 내용을 다듬거나 새 경험을 추가할 수 있습니다.</p>
       </div>
-      <button onclick="openExpModal(null)" class="px-4 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm">
-        + 새 경험 추가하기
-      </button>
+      <div class="flex items-center gap-2">
+        <button onclick="Coach.openInterview()" class="px-4 py-2 rounded-lg text-sm font-semibold bg-amber-500 text-white hover:bg-amber-600 shadow-sm" title="AI가 질문을 던져 경험을 STAR 로 정리해 줘요">🎤 경험 인터뷰</button>
+        <button onclick="openExpModal(null)" class="px-4 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm">
+          + 새 경험 추가하기
+        </button>
+      </div>
+    </div>
+    <div class="mb-4 rounded-xl border border-slate-200 bg-white p-3">
+      <div class="flex items-center justify-between gap-2 mb-1"><div class="text-xs font-bold text-slate-800">💬 나에 대한 메모 <span class="font-normal text-slate-500">— 장점·단점·가치관·지원 이유 등. Claude 프롬프트에 자동으로 들어가요</span></div><span id="persona-msg" class="text-[11px] text-emerald-600"></span></div>
+      <textarea id="persona-text" rows="3" onchange="savePersona()" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs leading-relaxed" placeholder="예) 장점: 끝까지 확인하는 꼼꼼함 / 단점: 처음 맡는 일에 시간이 오래 걸림 → 체크리스트로 보완 / 가치관: 작은 일도 근거를 남긴다"></textarea>
     </div>
     <div id="exp-audit" class="mb-4"></div>
     <div id="exp-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
@@ -1010,7 +1019,8 @@
         </div>
         <div id="cp-right" class="flex flex-col min-h-0">
           <label class="text-xs font-bold text-slate-700 block mb-1">② Claude 가 써 준 결과(JSON) 붙여넣기 → 저장</label>
-          <textarea id="cp-result" rows="8" class="w-full flex-1 border border-slate-200 rounded-lg px-3 py-2 text-xs" placeholder='Claude 답변의 JSON 코드 블록을 붙여넣으세요. 답변 전체를 붙여넣어도 JSON 부분만 찾아 읽습니다. 문항이 하나면 본문만 붙여넣어도 됩니다.'></textarea>
+          <div class="flex items-center gap-2 mb-1 text-[11px] text-slate-600"><span class="font-semibold">저장 대상</span><select id="cp-target" class="border border-slate-200 rounded px-1.5 py-0.5"></select><span class="text-slate-400">(문항 하나만 고쳤을 땐 그 문항을 고르고 수정본 글만 붙여넣으세요)</span></div>
+          <textarea id="cp-result" oninput="saveCpDraft()" rows="8" class="w-full flex-1 border border-slate-200 rounded-lg px-3 py-2 text-xs" placeholder='Claude 답변의 JSON 코드 블록을 붙여넣으세요. 답변 전체를 붙여넣어도 JSON 부분만 찾아 읽습니다. 문항이 하나면 본문만 붙여넣어도 됩니다.'></textarea>
           <div class="flex items-center justify-end gap-2 mt-2">
             <span id="cp-msg" class="text-[11px] text-slate-500 mr-auto"></span>
             <button onclick="checkCurrentEssays()" class="text-xs font-bold px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100" title="지금 저장된 초안(직접 고친 내용 포함)을 다시 검사합니다">🔎 현재 초안 검사</button>
@@ -1040,7 +1050,7 @@
               <span id="preview-version-title" class="font-bold text-sm text-indigo-700">v1</span>
               <span id="preview-version-time" class="text-xs text-slate-400 ml-2"></span>
             </div>
-            <span id="preview-version-chars" class="text-xs font-semibold text-slate-600">0자</span>
+            <span class="flex items-center gap-3"><label class="text-[11px] text-slate-600 flex items-center gap-1 cursor-pointer"><input type="checkbox" id="history-diff-toggle" onchange="renderHistoryModal()"> 직전 버전과 비교</label><span id="preview-version-chars" class="text-xs font-semibold text-slate-600">0자</span></span>
           </div>
           <div id="preview-version-content" class="flex-1 overflow-y-auto text-sm leading-relaxed text-slate-700 whitespace-pre-wrap bg-slate-50 p-4 rounded-xl border border-slate-200"></div>
           <div class="mt-4 flex justify-end gap-2">
@@ -2869,7 +2879,27 @@ ${currentDraft}
       renderJobList();
     }
 
+    // 목록 위: 마감 임박 알림(D-3 이내, 관심·작성중·체크한 공고) + 내 지원 현황
+    function renderJobSummary() {
+      const el = document.getElementById('job-summary'); if (!el) return;
+      const jobs = state.jobs.filter(j => !isTrashed(j));
+      const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+      const dleft = j => j.deadline ? Math.round((new Date(j.deadline + 'T00:00:00') - t0) / 86400000) : null;
+      const urgent = jobs.filter(j => {
+        const d = dleft(j); if (d === null || d < 0 || d > 3 || j.status === '제출완료') return false;
+        return isFav(j) || j.status === '수정중' || runSelected.has(String(j.id));
+      }).sort((a, b) => dleft(a) - dleft(b));
+      const cnt = k => jobs.filter(j => k(j)).length;
+      const nDone = cnt(j => j.status === '제출완료'), nEdit = cnt(j => j.status === '수정중');
+      const nWait = jobs.length - nDone - nEdit;
+      const res = {}; jobs.forEach(j => { const r = j.extra && j.extra.result && j.extra.result.status; if (r && r !== '대기') res[r] = (res[r] || 0) + 1; });
+      let h = '';
+      if (urgent.length) h += `<div class="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5"><div class="text-[11px] font-bold text-rose-700 mb-0.5">⏰ 마감 임박 ${urgent.length}건 (3일 이내 · 관심/작성중/체크)</div>${urgent.slice(0, 5).map(j => { const d = dleft(j); return `<button onclick="openJobFromList('${j.id}')" class="block w-full text-left text-[11px] text-slate-700 hover:underline truncate"><b class="text-rose-600">${d === 0 ? 'D-DAY' : 'D-' + d}</b> ${escapeHtml(j.company || '')} · ${escapeHtml(j.role || '')}</button>`; }).join('')}${urgent.length > 5 ? `<div class="text-[10px] text-slate-500">… 외 ${urgent.length - 5}건</div>` : ''}</div>`;
+      h += `<div class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5"><span class="font-bold text-slate-800">📊 지원 현황</span><span>미작성 <b>${nWait}</b></span><span>수정중 <b class="text-amber-600">${nEdit}</b></span><span>제출 <b class="text-emerald-600">${nDone}</b></span>${Object.keys(res).map(k => `<span>${escapeHtml(k)} <b>${res[k]}</b></span>`).join('')}</div>`;
+      el.innerHTML = h;
+    }
     function renderJobList() {
+      try { renderJobSummary(); } catch (e) {}
       const listEl = document.getElementById('job-list');
       const sortEl = document.getElementById('job-sort');
       if (sortEl && sortEl.value !== (state.jobSort || 'deadline')) sortEl.value = state.jobSort || 'deadline';
@@ -3090,6 +3120,7 @@ ${currentDraft}
       const r = job.research || {};
       const rtxt = ['news', 'strategy', 'talent'].map(k => (r[k] || []).filter(x => !/^\s*(Growth-Mindset|Problem Solving|AI-Native Worker)\s*:/i.test(x.text || '')).map(x => '- ' + (x.text || '')).join('\n')).filter(Boolean).join('\n');
       const jd = getJdDisplayText(job).text.slice(0, 14000);
+      const persona = String((state.extra && state.extra.persona) || '').trim();
       return `당신은 대한민국 채용 전문 컨설턴트이자 합격 자기소개서 작성 전문가입니다.
 아래 자료로 이 공고의 자기소개서를 작성해 주세요. 어떤 경험을 어느 문항에 쓸지도 직접 정해 주세요.
 
@@ -3102,7 +3133,11 @@ ${state.globalPrompt || ''}
 [3. 지원자 경험 창고(STAR) — 전체 ${exps.length}개, tag 로 참조]
 ${JSON.stringify(exps, null, 1)}
 
-[4. 기업 최근 동향 참고]
+${persona ? `[3-2. 지원자가 직접 적은 자기 정보(장점·단점·가치관·지원 이유 등)]
+${persona}
+※ 장점·단점·가치관을 묻는 문항은 이 내용을 우선 쓰고, 경험 창고 사실과 연결하세요. 여기에 없는 내용은 지어내지 마세요.
+
+` : ''}[4. 기업 최근 동향 참고]
 ${rtxt || '(없음)'}
 ※ 웹검색 요약이라 틀릴 수 있습니다. 금액·매출·주가 같은 구체적 수치는 쓰지 말고, 사업 방향과 이슈 같은 방향성만 1~2가지 인용하세요.
 
@@ -3153,8 +3188,11 @@ ${JSON.stringify(qs, null, 1)}
         wEl.textContent = w; wEl.classList.toggle('hidden', !w);
       }
       const ck = document.getElementById('cp-check'); if (ck) { ck.innerHTML = ''; ck.classList.add('hidden'); }
-      document.getElementById('cp-result').value = '';
-      document.getElementById('cp-msg').textContent = '';
+      const tg = document.getElementById('cp-target');
+      if (tg) tg.innerHTML = '<option value="">자동(JSON 전체·일부)</option>' + job.questions.map((q, i) => `<option value="${i + 1}">${i + 1}번 문항만 — 글 그대로 저장</option>`).join('');
+      let saved = ''; try { saved = localStorage.getItem('jasoseo_cp_draft_' + job.id) || ''; } catch (e) {}
+      document.getElementById('cp-result').value = saved;
+      document.getElementById('cp-msg').textContent = saved ? '이전에 붙여넣다 만 내용을 불러왔어요.' : '';
       document.getElementById('claude-prompt-modal').classList.remove('hidden');
       applyClaudePromptExpand();
     }
@@ -3176,6 +3214,10 @@ ${JSON.stringify(qs, null, 1)}
     function toggleClaudePromptExpand() {
       let on = false; try { on = localStorage.getItem('jasoseo_cp_expand') === '1'; localStorage.setItem('jasoseo_cp_expand', on ? '0' : '1'); } catch (e) {}
       applyClaudePromptExpand();
+    }
+    function saveCpDraft() {
+      const job = getCurrentJob(); if (!job) return;
+      try { const v = document.getElementById('cp-result').value; if (v) localStorage.setItem('jasoseo_cp_draft_' + job.id, v); else localStorage.removeItem('jasoseo_cp_draft_' + job.id); } catch (e) {}
     }
     function closeClaudePromptModal() { document.getElementById('claude-prompt-modal').classList.add('hidden'); }
     // 프롬프트를 복사하고 Claude 새 채팅을 연다. (다른 사이트 입력창에 웹이 직접 붙여넣을 수는 없어서, 열린 채팅창에서 Ctrl+V 만 하면 된다)
@@ -3242,7 +3284,7 @@ ${JSON.stringify(qs, null, 1)}
         fixes.push(`- ${x.no}번 문항: ` + x.issues.map(i => i.fix).join(' '));
       });
       res.dup.slice(0, 6).forEach(d => { lines.push(`<li class="text-amber-700">중복 · ${escapeHtml(d.msg)}</li>`); fixes.push('- ' + d.fix); });
-      const fixText = fixes.length ? `방금 쓴 자기소개서를 아래 문제만 고쳐 주세요. 문제없는 부분은 그대로 두고, 이전과 같은 형식으로 읽기용 초안과 JSON(전체 문항)을 다시 내보내 주세요.\n${fixes.join('\n')}` : '';
+      const fixText = fixes.length ? `방금 쓴 자기소개서를 아래 문제만 고쳐 주세요. 문제없는 부분은 그대로 두고, 고친 문항만 읽기용 초안과 JSON({\"essays\":[…]}, 고친 문항의 index 만)으로 다시 내보내 주세요. 앱에서 고친 문항만 바꿔 저장합니다.\n${fixes.join('\n')}` : '';
       el.innerHTML = `<div class="rounded-lg border ${res.ok ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'} p-3 text-[11px] space-y-2">
         <div class="font-bold text-slate-800">🔎 자동 검사 결과 ${res.ok ? '— 모두 통과' : ''}</div>
         <ul class="space-y-0.5">${lines.join('')}</ul>
@@ -3266,6 +3308,12 @@ ${JSON.stringify(qs, null, 1)}
       const raw = document.getElementById('cp-result').value.trim();
       if (!raw) { msg.textContent = '붙여넣은 내용이 없어요.'; return; }
       let items = null;
+      const target = Number((document.getElementById('cp-target') || {}).value || 0);
+      if (target) {
+        let t = raw.replace(/```(?:json|text)?/gi, '').trim();
+        try { const o = JSON.parse(t); const d = o && (o.draft || (o.essays && o.essays[0] && o.essays[0].draft)); if (typeof d === 'string') t = d.trim(); } catch (e) {}
+        items = [{ index: target, draft: t }];
+      }
       const m = raw.replace(/```(?:json)?/gi, '').trim();
       // 답변 전체를 붙여넣어도 되도록 "essays" 가 들어 있는 JSON 덩어리를 찾는다
       const tryParse = (txt) => { try { const o = JSON.parse(txt); return Array.isArray(o) ? o : (o && o.essays) || null; } catch (e) { return null; } };
@@ -3301,7 +3349,7 @@ ${JSON.stringify(qs, null, 1)}
       saveState(); renderAll();
       const res = checkEssays(job);
       renderEssayCheck(job, res);
-      document.getElementById('cp-result').value = '';
+      document.getElementById('cp-result').value = ''; saveCpDraft();
       msg.textContent = `✅ ${saved}개 문항 저장 완료`;
       showToast(res.ok ? `📥 Claude 초안 ${saved}개 저장 — 자동 검사 모두 통과` : `📥 Claude 초안 ${saved}개 저장 — 고칠 점이 있어요(아래 검사 결과)`, res.ok ? 'success' : 'info');
     }
@@ -4544,7 +4592,28 @@ ${userInstruction}
       document.getElementById('preview-version-title').textContent = `v${targetVer.v} · ${targetVer.memo}`;
       document.getElementById('preview-version-time').textContent = targetVer.time;
       document.getElementById('preview-version-chars').textContent = `공백 포함 ${targetVer.text.length}자`;
-      document.getElementById('preview-version-content').textContent = targetVer.text;
+      const dt = document.getElementById('history-diff-toggle');
+      const prev = q.versions[selectedHistoryVersionIdx - 1];
+      const cEl = document.getElementById('preview-version-content');
+      if (dt && dt.checked && prev) cEl.innerHTML = '<div class="text-[10px] text-slate-400 mb-2">v' + prev.v + ' → v' + targetVer.v + ' · <span class="bg-rose-100 text-rose-700 line-through px-0.5">삭제</span> <span class="bg-emerald-100 text-emerald-800 px-0.5">추가</span></div>' + diffHtml(prev.text, targetVer.text);
+      else { cEl.textContent = targetVer.text; if (dt && dt.checked && !prev) cEl.textContent = '(첫 버전이라 비교할 이전 버전이 없어요)\n\n' + targetVer.text; }
+    }
+    // 단어 단위 비교(LCS): 삭제는 빨강 취소선, 추가는 초록
+    function diffHtml(a, b) {
+      const A = String(a || '').split(/(\s+)/).filter(x => x !== ''), B = String(b || '').split(/(\s+)/).filter(x => x !== '');
+      const n = A.length, m = B.length;
+      if (n * m > 4000000) return escapeHtml(b);
+      const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+      let i = 0, j = 0, out = '';
+      while (i < n && j < m) {
+        if (A[i] === B[j]) { out += escapeHtml(B[j]); i++; j++; }
+        else if (L[i + 1][j] >= L[i][j + 1]) { out += /^\s+$/.test(A[i]) ? '' : `<span class="bg-rose-100 text-rose-700 line-through">${escapeHtml(A[i])}</span>`; i++; }
+        else { out += /^\s+$/.test(B[j]) ? escapeHtml(B[j]) : `<span class="bg-emerald-100 text-emerald-800">${escapeHtml(B[j])}</span>`; j++; }
+      }
+      while (i < n) { if (!/^\s+$/.test(A[i])) out += `<span class="bg-rose-100 text-rose-700 line-through">${escapeHtml(A[i])}</span>`; i++; }
+      while (j < m) { out += /^\s+$/.test(B[j]) ? escapeHtml(B[j]) : `<span class="bg-emerald-100 text-emerald-800">${escapeHtml(B[j])}</span>`; j++; }
+      return out;
     }
     function selectHistoryVersion(idx) {
       selectedHistoryVersionIdx = idx;
@@ -4598,7 +4667,14 @@ ${userInstruction}
       saveState(); renderExperiences();
       showToast('✅ 수치를 성과(R)에 반영했어요.', 'success');
     }
+    function savePersona() {
+      state.extra = state.extra || {};
+      state.extra.persona = document.getElementById('persona-text').value.trim();
+      saveState();
+      const m = document.getElementById('persona-msg'); if (m) { m.textContent = '저장됨'; setTimeout(() => { m.textContent = ''; }, 1500); }
+    }
     function renderExperiences() {
+      const pt = document.getElementById('persona-text'); if (pt && document.activeElement !== pt) pt.value = (state.extra && state.extra.persona) || '';
       const grid = document.getElementById('exp-grid');
       if (state.experiences.length === 0) {
         grid.innerHTML = `<div class="col-span-2 text-center py-12 text-xs text-slate-400 bg-white rounded-2xl border border-dashed border-slate-300">등록된 경험이 없습니다. 우측 상단 [+ 새 경험 추가하기] 버튼을 눌러 첫 경험을 등록해보세요!</div>`;
@@ -5231,7 +5307,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v87',date:'12-11 15:16'};
+    const APP_BUILD = {v:'v88',date:'12-11 15:27'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';

@@ -119,7 +119,7 @@ JSON 으로만 답하라:
     const locked = isLocked(job);
     ta.disabled = locked; const ci = $('chat-input'); if (ci) ci.disabled = locked;
     let h = '';
-    if (locked) h += `<div class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">🔒 제출본으로 잠겨 있어요 (${esc(job.extra.submitted.at)}). 고치려면 🎯코치 → 제출·결과에서 잠금을 해제하세요.</div>`;
+    if (locked) h += `<div class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">🔒 제출본으로 잠겨 있어요 (${esc(job.extra.submitted.at)}). <button onclick="Coach.openTab('sub')" class="ml-2 underline">잠금 해제</button></div>`;
     const cov = keywordCoverage(job, ta.value);
     if (cov.length) {
       const hit = cov.filter(c => c.ok).length;
@@ -128,6 +128,7 @@ JSON 으로만 답하라:
     const dups = dupWarnings(job);
     if (dups.length) h += `<div class="text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">⚠ 같은 경험이 반복돼요<br>${dups.map(esc).join('<br>')}</div>`;
     // 🔁 다시 쓰기·🧭 경험 배정 버튼은 Claude 프롬프트 방식으로 바뀌어 숨김(코치 탭에는 남아 있음)
+    if (!locked) h += `<button onclick="Coach.openTab('sub')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200">📤 제출·결과 기록</button>`;
     if (false && !locked) h += `<button onclick="Coach.openTab('regen')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">🔁 다른 경험으로 다시 쓰기</button> <button onclick="Coach.openTab('plan')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200">🧭 경험 배정</button>`;
     bar.innerHTML = h;
   }
@@ -731,13 +732,14 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
 
   // ===================== 모달 / 탭 =====================
   let coachTab = 'iv';
-  const TABS = [['iv', '🎤 경험 인터뷰'], ['rec', '🔥 오늘 추천'], ['gap', '🔍 갭 분석'], ['audit', '🔬 정밀 점검'], ['lib', '📚 문항 라이브러리'], ['regen', '🔁 경험으로 다시 쓰기'], ['plan', '🧭 경험 배정'], ['prep', '🎙 면접 준비'], ['sub', '📤 제출·결과'], ['style', '✍️ 내 문체'], ['spec', '👤 내 스펙']];
+  const TABS = [['iv', '🎤 경험 인터뷰'], ['sub', '📤 제출·결과']]; // 나머지 코치 탭은 Claude 프롬프트 방식으로 바뀌어 메뉴에서 뺌
   const RENDER = { rec: tabRecommend, gap: tabGap, audit: tabAudit, lib: tabLibrary, regen: tabRegen, plan: tabPlan, iv: tabInterview, prep: tabPrep, sub: tabSubmit, style: tabStyle, spec: tabSpec };
   function renderCoach() {
     const m = $('coach-modal'); if (!m) return;
     $('coach-tabs').innerHTML = TABS.map(([k, l]) => `<button onclick="Coach.tab('${k}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${k === coachTab ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('');
     const body = $('coach-body'); const keep = body.scrollTop;
     const scrollKeep = (document.activeElement && document.activeElement.id === 'lib-q');
+    const ti = $('coach-title'); if (ti) ti.textContent = (TABS.find(t => t[0] === coachTab) || TABS[0])[1];
     body.innerHTML = RENDER[coachTab](); body.scrollTop = keep;
   }
   function openCoach(tab) { if (tab) coachTab = tab; $('coach-modal').classList.remove('hidden'); renderCoach(); }
@@ -746,16 +748,10 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     const d = document.createElement('div');
     d.id = 'coach-modal'; d.className = 'hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-3 select-text';
     d.innerHTML = `<div class="bg-slate-50 rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
-      <div class="flex items-center justify-between px-4 py-3 bg-white border-b border-slate-200"><h3 class="font-extrabold text-base">🎯 자소서 코치</h3><div class="flex items-center gap-3"><span id="coach-busy" class="hidden text-xs font-bold text-indigo-600"></span><button onclick="Coach.close()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button></div></div>
-      <div id="coach-tabs" class="flex flex-wrap gap-1.5 px-3 py-2 bg-white border-b border-slate-100"></div>
+      <div class="flex items-center justify-between px-4 py-3 bg-white border-b border-slate-200"><h3 id="coach-title" class="font-extrabold text-base">🎤 경험 인터뷰</h3><div class="flex items-center gap-3"><span id="coach-busy" class="hidden text-xs font-bold text-indigo-600"></span><button onclick="Coach.close()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button></div></div>
+      <div id="coach-tabs" class="hidden"></div>
       <div id="coach-body" class="flex-1 overflow-y-auto p-4"></div></div>`;
     document.body.appendChild(d);
-    const nb = document.querySelector('button[onclick^="openNewJobModal"]');
-    if (nb) {
-      const b = document.createElement('button');
-      b.id = 'btn-coach'; b.className = 'px-3 py-2 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 shadow-sm transition';
-      b.textContent = '🎯 코치'; b.onclick = () => openCoach(); nb.parentNode.insertBefore(b, nb);
-    }
   }
 
   // ===================== 기존 함수 연결 (래핑) =====================
@@ -1030,7 +1026,7 @@ JSON: {"rules":["구체적 규칙 문장 (예: '~하며'로 이어 쓰기보다 
     setPrice: (m) => { const a = parseFloat($('pi-' + m).value), b = parseFloat($('po-' + m).value); if (!(a >= 0) || !(b >= 0)) { showToast('숫자로 입력해 주세요.', 'error'); return; } (state.extra.prices = state.extra.prices || {})[m] = [a, b]; saveState(); renderUsage(); },
     setFx: () => { const v = parseFloat($('fx-input').value); if (!(v > 0)) return; state.extra.fx = v; saveState(); renderUsage(); },
     open: (id) => { if (id) { openJobFromList(id); } closeCoach(); },
-    trash: trashJob, autoTrash: autoTrashExpired, _merge: mergeExtra, _adopt: adoptServer, pull: pullExtras, restore: restoreJob, purge: purgeJob, openTrash, openTab: k => openCoach(k), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
+    trash: trashJob, autoTrash: autoTrashExpired, _merge: mergeExtra, _adopt: adoptServer, pull: pullExtras, restore: restoreJob, purge: purgeJob, openTrash, openTab: k => openCoach(k), openInterview: () => openCoach('iv'), close: closeCoach, tab: (k) => { coachTab = k; renderCoach(); },
     screen: runScreening, unscreen: (id) => { const j = state.jobs.find(x => String(x.id) === String(id)); if (j) { ex(j).screen = { eligible: true, reason: '수동 해제' }; saveState(); renderJobList(); renderCoach(); } },
     gap: runGap, applyGap: applyGapToPrompt,
     audit: runAudit, auditChat: auditToChat,
