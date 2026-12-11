@@ -574,6 +574,74 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
   function savePos() {
     if (!network) return;
     try { Object.assign(pos, network.getPositions()); localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (e) {}
+    rot.theta = 0; rot.lastTheta = 0; rot.base = null;   // 지금 모양을 새 기준으로 삼는다 (튀지 않게)
+  }
+
+  // ---------- 생동감: 배경 드래그로 회전(관성), 평소엔 아주 천천히 자동 회전 ----------
+  // 노드 위치는 그대로 두고(저장되는 건 기준 위치), 보이는 위치만 중심 둘레로 돌린다.
+  const rot = { theta: 0, vel: 0, drag: false, nodeDrag: false, hover: false, auto: true, base: null, cx: 0, cy: 0, raf: 0, lastTheta: 0, stars: 0 };
+  const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (REDUCED) rot.auto = false;
+  function captureBase() {
+    if (!network) return false;
+    const p = network.getPositions();
+    const ids = Object.keys(p);
+    if (!ids.length) return false;
+    rot.base = p;
+    rot.cx = ids.reduce((a, id) => a + p[id].x, 0) / ids.length;
+    rot.cy = ids.reduce((a, id) => a + p[id].y, 0) / ids.length;
+    return true;
+  }
+  function applyRot() {
+    if (!network) return;
+    if (!rot.base && !captureBase()) return;
+    const c = Math.cos(rot.theta), s = Math.sin(rot.theta);
+    const bodyNodes = network.body.nodes;
+    for (const id in rot.base) {
+      const n = bodyNodes[id]; if (!n) continue;
+      const dx = rot.base[id].x - rot.cx, dy = rot.base[id].y - rot.cy;
+      n.x = rot.cx + dx * c - dy * s; n.y = rot.cy + dx * s + dy * c;
+    }
+    network.redraw();
+    rot.stars += rot.theta - rot.lastTheta;
+    const st = $('kg-stars'); if (st) st.style.backgroundPosition = `${(rot.stars * 70).toFixed(1)}px ${(rot.stars * 25).toFixed(1)}px`;
+    rot.lastTheta = rot.theta;
+  }
+  function spinLoop() {
+    rot.raf = requestAnimationFrame(spinLoop);
+    const el = $('kg-canvas');
+    if (!network || !el || !el.offsetParent) return;          // 다른 탭이면 멈춤
+    if (rot.drag || rot.nodeDrag) return;
+    // 관성(드래그 후 서서히 멈춤) + 아주 느린 자동 회전 (노드에 마우스를 올리거나 노드를 골라 두면 멈춰서 누르기 쉽게)
+    rot.theta += rot.vel;
+    rot.vel *= 0.94; if (Math.abs(rot.vel) < 1e-5) rot.vel = 0;
+    if (rot.auto && !rot.hover && !selectedNodeId && !rot.vel) rot.theta += 0.0007;
+    if (rot.theta !== rot.lastTheta) applyRot();
+  }
+  function setupRotate(el) {
+    let sx = 0, sy = 0, mode = '';
+    el.addEventListener('pointerdown', (ev) => {
+      if (!network || ev.button > 2) return;
+      const r = el.getBoundingClientRect();
+      const hit = network.getNodeAt({ x: ev.clientX - r.left, y: ev.clientY - r.top });
+      if (hit !== undefined) return;                              // 노드를 잡으면 vis 가 노드 이동을 처리
+      mode = (ev.shiftKey || ev.button === 2) ? 'pan' : 'rot';
+      sx = ev.clientX; sy = ev.clientY; rot.drag = true; rot.vel = 0;
+      el.style.cursor = mode === 'pan' ? 'move' : 'grabbing';
+      const move = (e) => {
+        const dx = e.clientX - sx, dy = e.clientY - sy; sx = e.clientX; sy = e.clientY;
+        if (mode === 'rot') { const d = dx * 0.006; rot.theta += d; rot.vel = d; applyRot(); }
+        else { const v = network.getViewPosition(), k = network.getScale(); network.moveTo({ position: { x: v.x - dx / k, y: v.y - dy / k }, animation: false }); }
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        rot.drag = false; el.style.cursor = '';
+        if (mode === 'rot') rot.vel = Math.max(-0.05, Math.min(0.05, rot.vel));
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    if (!rot.raf) spinLoop();
   }
   function edgeStyle(e, i, ids) {
     const sel = selectedNodeId;
@@ -623,12 +691,16 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       visData = { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) };
       network = new vis.Network(el, visData, {
         physics: { enabled: fresh, solver: 'forceAtlas2Based', forceAtlas2Based: { gravitationalConstant: -70, springLength: 120, springConstant: 0.05, damping: 0.6, avoidOverlap: 0.6 }, stabilization: { iterations: 350, updateInterval: 50, fit: true } },
-        interaction: { hover: true, tooltipDelay: 120, hideEdgesOnDrag: false, dragNodes: true },
+        interaction: { hover: true, tooltipDelay: 120, hideEdgesOnDrag: false, dragNodes: true, dragView: false, zoomView: true },
         nodes: { shape: 'dot' },
         edges: { selectionWidth: 0 },
       });
       network.on('click', p => selectNode(p.nodes[0] || null));
-      network.on('dragEnd', savePos);
+      network.on('dragStart', p => { if (p.nodes && p.nodes.length) { rot.nodeDrag = true; rot.vel = 0; if (rot.theta) { /* 회전 중인 모양을 기준으로 */ rot.base = null; } } });
+      network.on('dragEnd', () => { savePos(); rot.nodeDrag = false; });
+      network.on('hoverNode', () => { rot.hover = true; });
+      network.on('blurNode', () => { rot.hover = false; });
+      setupRotate(el);
       network.on('stabilizationIterationsDone', settle);
     } else {
       visData.nodes.clear(); visData.edges.clear();
@@ -636,6 +708,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       if (fresh) { network.setOptions({ physics: { enabled: true } }); network.stabilize(300); }
     }
     if (!fresh && network) network.setOptions({ physics: { enabled: false } });
+    if (!fresh) { rot.base = null; applyRot(); }
   }
   // 배치가 끝나면 물리 효과를 끄고 위치를 고정·저장한다
   function settle() {
@@ -643,6 +716,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     network.setOptions({ physics: { enabled: false } });
     savePos();
     visData.nodes.update(visData.nodes.getIds().map(id => ({ id, fixed: false })));
+    rot.base = null;
     network.fit({ animation: { duration: 500, easingFunction: 'easeInOutQuad' } });
   }
   function restyle() {
@@ -838,6 +912,8 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
   window.KG = {
     open, extractSelected, ask: onAsk, buildGraph, compStats,
     _ask: onAsk,
+    _toggleSpin() { rot.auto = !rot.auto; const b = $('kg-spin'); if (b) b.textContent = rot.auto ? '🌌 자동 회전 켜짐' : '🌌 자동 회전 꺼짐'; },
+    _debug() { return { theta: rot.theta, vel: rot.vel, auto: rot.auto }; },
     _filter() { renderJobList(); },
     _toggleFilter() { $('kg-filter-panel').classList.toggle('hidden'); updateFilterLabel(); },
     _toggle(id, on) { on ? checked.add(id) : checked.delete(id); renderJobList(); },

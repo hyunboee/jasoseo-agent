@@ -677,7 +677,8 @@
       <div class="px-3 py-2 border-b border-slate-200 bg-white flex items-center gap-2 flex-wrap">
         <select id="kg-focus" onchange="KG._focus(this.value)" class="text-xs border border-slate-200 rounded-lg px-2 py-1 max-w-[220px]"></select>
         <div id="kg-legend" class="flex items-center gap-x-2.5 gap-y-1 flex-wrap"></div>
-        <button onclick="KG._clearHighlight()" class="ml-auto text-[10px] font-bold text-slate-500 hover:text-slate-800">강조 해제</button>
+        <button id="kg-spin" onclick="KG._toggleSpin()" title="배경을 끌면 회전 · Shift+끌기 또는 우클릭 끌기로 이동 · 휠로 확대" class="ml-auto text-[10px] font-bold text-indigo-600 hover:text-indigo-800">🌌 자동 회전 켜짐</button>
+        <button onclick="KG._clearHighlight()" class="text-[10px] font-bold text-slate-500 hover:text-slate-800">강조 해제</button>
         <span id="kg-stats" class="text-[10px] text-slate-400"></span>
       </div>
       <div id="kg-stage" class="relative flex-1 min-h-0 overflow-hidden">
@@ -1109,15 +1110,15 @@
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v106"></script>
-  <script src="coach.js?v=v106"></script>
-  <script src="graph.js?v=v106"></script>
-  <script src="match.js?v=v106"></script>
-  <script src="runfx.js?v=v106"></script>
+  <script src="app.js?v=v107"></script>
+  <script src="coach.js?v=v107"></script>
+  <script src="graph.js?v=v107"></script>
+  <script src="match.js?v=v107"></script>
+  <script src="runfx.js?v=v107"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v106',date:'12-11 16:42'};
+    const APP_BUILD = {v:'v107',date:'12-11 16:46'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
