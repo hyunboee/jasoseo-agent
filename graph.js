@@ -509,13 +509,16 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
           <span class="block text-[10px] font-semibold">${badge[st]}</span>
         </span></label>`;
     }).join('');
-    const n = [...checked].filter(id => jobs.some(j => j.id === id && jobStatus(j) !== 'ok')).length;  // 보이는 공고 기준
+    // 체크한 공고는 이미 추출됐어도 모두 대상(이미 추출된 공고는 지우고 다시 추출). 보이는 공고 기준
+    const sel0 = jobs.filter(j => checked.has(j.id));
+    const n = sel0.length;
+    const redoN = sel0.filter(j => jobStatus(j) === 'ok').length;
     // 새 공고를 뽑으면 역량 이름이 늘어나므로 경험 연결도 다시 맞춘다. 공고를 뽑지 않을 때는 경험이 바뀐 경우만.
     const expNeed = hasExpItems() && (n > 0 || (Object.keys(cache.jobs).length > 0 && expStale())) ? 1 : 0;
     const btn = $('kg-btn-extract');
     btn.textContent = n + expNeed ? `🕸️ 그래프 추출 (Gemini ${n + expNeed}회)` : '🕸️ 그래프 추출 (변경 없음)';
-    btn.title = n + expNeed ? `공고 ${n}회 + 경험 창고 역량 추출 ${expNeed}회 (경험을 바꾸지 않으면 다음부터 생략)` : '';
-    const pr = $('kg-plan'); if (pr) pr.textContent = n + expNeed ? `공고 ${n}회 + 경험 창고 ${expNeed}회` : '';
+    btn.title = n + expNeed ? `공고 ${n}회 + 경험 창고 역량 추출 ${expNeed}회` : '';
+    const pr = $('kg-plan'); if (pr) pr.textContent = n + expNeed ? `공고 ${n}회${redoN ? `(다시 추출 ${redoN})` : ''} + 경험 창고 ${expNeed}회` : '';
     btn.disabled = busy;
     const sel = $('kg-focus');
     const cur = sel.value;
@@ -601,6 +604,36 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       <div>${nb}</div>`;
   }
 
+  // 처음 대화창에 보여 주는 예시 질문: 지금 보고 있는 범위(전체 / 고른 공고)의 그래프 내용으로 만든다 (Gemini 호출 없음)
+  function exampleQuestions() {
+    const has = (id) => graph.nodes.has(id);
+    const jobIds = [...graph.nodes.values()].filter(n => n.group === 'job');
+    const myExp = [...graph.nodes.values()].some(n => n.group === 'exp');
+    if (focusJob && has('job:' + focusJob)) {
+      const jn = graph.nodes.get('job:' + focusJob);
+      const co = jn.label.split('\n')[0] || '이 공고';
+      const out = [];
+      const comps = neighbors(jn.id).filter(x => x.id.startsWith('comp:')).map(x => ({ n: graph.nodes.get(x.id), lv: x.e.label }));
+      const must = comps.filter(c => c.lv === '필수');
+      out.push(`${co} 공고에서 필수로 요구하는 역량은 뭐야?`);
+      if (myExp) {
+        out.push(`${co}가 요구하는 역량 중 내 경험으로 채우지 못한 건?`);
+        const hit = comps.map(c => c.n).find(n => neighbors(n.id).some(x => x.id.startsWith('exp:')));
+        if (hit) out.push(`${hit.label} 역량을 보여 줄 내 경험은 어떤 거야?`);
+      } else if (must[0]) {
+        out.push(`${must[0].n.label} 역량은 이 공고에서 어떻게 쓰여?`);
+      }
+      const qn = neighbors(jn.id).map(x => graph.nodes.get(x.id)).filter(n => n && n.group === 'question')[0];
+      if (qn) out.push(`${qn.label.split('.')[0]} 문항에는 어떤 경험과 역량을 쓰면 좋을까?`);
+      if (neighbors(jn.id).some(x => x.id.startsWith('company:') && neighbors(x.id).some(y => /^(talent|trend):/.test(y.id)))) out.push(`${co}의 인재상과 최근 동향을 지원동기에 어떻게 녹일까?`);
+      return out.slice(0, 4);
+    }
+    const out = ['공고들에서 가장 많이 요구하는 역량은?'];
+    if (myExp) out.push('내 경험으로 채우지 못한 역량은 뭐야?', '내 경험이 가장 잘 맞는 공고는 어디야?');
+    if (jobIds.length >= 2) out.push('공고들의 인재상과 최근 동향을 비교해 줘');
+    return out;
+  }
+
   function renderChat() {
     const box = $('kg-chat-log');
     if (!box) return;
@@ -612,8 +645,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     if (!chat.length) {
       box.innerHTML = `<div class="text-[11px] text-slate-500 space-y-1.5">
         <p class="font-bold text-slate-700">예시 질문</p>
-        ${['공고들에서 가장 많이 요구하는 역량은?', '내 경험으로 채우지 못한 역량은 뭐야?', '데이터 분석 역량이 필요한 공고와 맞는 내 경험은?', '두 회사의 인재상과 최근 동향을 비교해 줘']
-          .map(q => `<button onclick="KG._ask(this.textContent)" class="block w-full text-left px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50">${esc(q)}</button>`).join('')}</div>`;
+        ${exampleQuestions().map(q => `<button onclick="KG._ask(this.textContent)" class="block w-full text-left px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50">${esc(q)}</button>`).join('')}</div>`;
       return;
     }
     const typing = asking && asking === chat
@@ -634,7 +666,15 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
   async function extractSelected() {
     if (busy) return;
     if (!hasKey()) { showToast('먼저 🔑 API 연결에서 Gemini 키를 입력해 주세요.', 'error'); openApiKeyModal(); return; }
-    const jobs = filteredJobs().filter(j => checked.has(j.id) && jobStatus(j) !== 'ok');
+    let jobs = filteredJobs().filter(j => checked.has(j.id));
+    const redo = jobs.filter(j => jobStatus(j) === 'ok');
+    if (redo.length) {
+      const names = redo.slice(0, 5).map(j => j.company).join(', ') + (redo.length > 5 ? ` 외 ${redo.length - 5}개` : '');
+      const yes = confirm(`이미 추출된 공고 ${redo.length}개(${names})의 기존 지식그래프를 지우고 다시 추출할까요?\n\n공고 분석과 경험 창고 분석을 함께 다시 합니다.\n[확인] 다시 추출  /  [취소] 이미 추출된 공고는 건너뜀`);
+      if (!yes) jobs = jobs.filter(j => jobStatus(j) !== 'ok');
+    }
+    const redoGo = jobs.some(j => jobStatus(j) === 'ok');
+    if (redoGo && cache.exps) cache.exps.fp = 'redo';   // 경험 창고도 같이 다시 분석 (성공하면 새 결과로 바뀐다)
     const needExp = hasExpItems() && (jobs.length > 0 || (Object.keys(cache.jobs).length > 0 && expStale()));
     if (!jobs.length && !needExp) { showToast(checked.size ? '새로 추출할 공고가 없어요. 그래프를 다시 그렸어요.' : '추출할 공고를 먼저 체크해 주세요.'); renderAll(); return; }
     busy = true;
