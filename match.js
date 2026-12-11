@@ -57,17 +57,17 @@
     if (out.length !== texts.length || out.some(v => !v.length)) throw new Error('임베딩 응답 형식이 올바르지 않아요.');
     return out;
   }
-  function logEmbed(model, texts, ctx) {
+  function logEmbed(model, texts, ctx, label) {
     try {
       const log = state.extra.usageLog = state.extra.usageLog || [];
       const chars = texts.reduce((a, t) => a + t.length, 0);
-      log.push({ t: new Date().toISOString(), m: model, i: Math.ceil(chars / 1.5), o: 0, th: 0, p: '🧭 경험 배정 › 문항·경험 임베딩(벡터화) (토큰 추정)', c: String(ctx || '').slice(0, 60) });
+      log.push({ t: new Date().toISOString(), m: model, i: Math.ceil(chars / 1.5), o: 0, th: 0, p: label || '🧭 경험 배정 › 문항·경험 임베딩(벡터화) (토큰 추정)', c: String(ctx || '').slice(0, 60) });
       if (log.length > 600) log.splice(0, log.length - 600);
     } catch (e) {}
   }
 
   // 여러 문장 → 벡터. 캐시에 있으면 재사용, 없는 것만 묶어서 호출
-  async function embed(texts, kind, ctx) {
+  async function embed(texts, kind, ctx, label) {
     const c = loadCache();
     const models = workingModel ? [workingModel] : EMB_MODELS;
     let lastErr = null;
@@ -79,7 +79,7 @@
         for (let s = 0; s < missing.length; s += 90) {
           const part = missing.slice(s, s + 90);
           const vecs = await callEmbed(model, part.map(i => texts[i]), kind);
-          logEmbed(model, part.map(i => texts[i]), ctx);
+          logEmbed(model, part.map(i => texts[i]), ctx, label);
           part.forEach((i, j) => { c.v[keys[i]] = enc(vecs[j]); c.order.push(keys[i]); });
         }
         workingModel = model;
@@ -189,5 +189,5 @@ JSON 만 출력: {"intents": [{"intent": "이 문항이 보려는 경험·역량
     return { tag, expList };
   }
 
-  window.Match = { plan, similarExps, promptParts, _assign: assign, _cos: cos };
+  window.Match = { plan, similarExps, promptParts, embed, _assign: assign, _cos: cos };
 })();
