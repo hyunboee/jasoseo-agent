@@ -668,7 +668,7 @@
     <aside class="w-full md:w-96 shrink-0 border-t md:border-t-0 md:border-l border-slate-200 bg-white flex flex-col min-h-[50vh] md:min-h-0">
       <div id="kg-detail" class="p-3 border-b border-slate-100 max-h-[35%] overflow-y-auto"></div>
       <div class="px-3 pt-2 flex items-center">
-        <span class="text-xs font-bold text-slate-700">💬 그래프에게 질문</span>
+        <span id="kg-chat-title" class="text-xs font-bold text-slate-700 truncate pr-2">💬 전체 공고 대화</span>
         <button onclick="KG._clearChat()" class="ml-auto text-[10px] font-bold text-slate-400 hover:text-slate-700">대화 지우기</button>
       </div>
       <div id="kg-chat-log" class="flex-1 overflow-y-auto p-3 space-y-2 bg-slate-50/60"></div>
@@ -1079,15 +1079,15 @@
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v100"></script>
-  <script src="coach.js?v=v100"></script>
-  <script src="graph.js?v=v100"></script>
-  <script src="match.js?v=v100"></script>
-  <script src="runfx.js?v=v100"></script>
+  <script src="app.js?v=v101"></script>
+  <script src="coach.js?v=v101"></script>
+  <script src="graph.js?v=v101"></script>
+  <script src="match.js?v=v101"></script>
+  <script src="runfx.js?v=v101"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v100',date:'12-11 16:14'};
+    const APP_BUILD = {v:'v101',date:'12-11 16:22'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';

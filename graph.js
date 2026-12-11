@@ -91,9 +91,26 @@
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); }
     catch (e) { showToast('저장 공간이 부족해 그래프를 이 브라우저에 저장하지 못했어요.', 'error'); }
   }
-  function loadChat() { try { return JSON.parse(localStorage.getItem(CHAT_KEY)) || []; } catch (e) { return []; } }
-  let chat = loadChat();
-  function saveChat() { try { localStorage.setItem(CHAT_KEY, JSON.stringify(chat.slice(-40))); } catch (e) {} }
+  // 대화는 공고별로 따로 보관한다. 키 '' 는 [전체 공고] 대화 (예전의 단일 대화는 여기로 옮긴다)
+  function loadChats() {
+    try {
+      const v = JSON.parse(localStorage.getItem(CHAT_KEY));
+      if (Array.isArray(v)) return { '': v };
+      if (v && typeof v === 'object') return v;
+    } catch (e) {}
+    return {};
+  }
+  let chats = loadChats();
+  let chat = chats[''] = chats[''] || [];     // 지금 화면에 보이는 대화 (focusJob 에 따라 바뀐다)
+  function useChat(key) { chat = chats[key] = chats[key] || []; }
+  function saveChat() {
+    try {
+      const out = {};
+      Object.keys(chats).forEach(k => { if (chats[k] && chats[k].length) out[k] = chats[k].slice(-40); });
+      localStorage.setItem(CHAT_KEY, JSON.stringify(out));
+    } catch (e) {}
+  }
+  function setFocus(v) { focusJob = v || ''; useChat(focusJob); highlighted = new Set(); }
 
   // 공고 입력이 바뀌면(JD 수정·RUN 재실행·문항 변경) 다시 추출해야 하므로 입력 지문을 남긴다
   function jobFingerprint(j) {
@@ -298,7 +315,11 @@ JSON 만 출력: {"items":[{"id":"경험 id 그대로","summary":"경험 한 줄
     // 역량 노드 설명: 몇 개 공고가 요구하는지, 근거 문구
     for (const e of edges) {
       const to = nodes.get(e.to);
-      if (to && to.group === 'comp' && e.evidence) addDesc(to, `${nodes.get(e.from)?.label.replace('\n', ' ')}: ${e.evidence}`);
+      if (to && to.group === 'comp' && e.evidence) {
+        const t = `${nodes.get(e.from)?.label.replace('\n', ' ')}: ${e.evidence}`;
+        addDesc(to, t);
+        (to.descJob = to.descJob || {})[t] = nodes.get(e.from)?.jobRef || '';   // 어느 공고에서 나온 근거인지
+      }
     }
     graph = { nodes, edges };
     return graph;
@@ -378,10 +399,11 @@ JSON 만 출력: {"items":[{"id":"경험 id 그대로","summary":"경험 한 줄
     return dist;
   }
 
-  function buildContext(ids) {
+  function buildContext(ids, scopeJob) {
     const list = [...ids].map(id => graph.nodes.get(id)).filter(Boolean);
     const num = new Map(list.map((n, i) => [n.id, i + 1]));
-    const lines = list.map(n => `[N${num.get(n.id)}] (${GROUPS[n.group].label}) ${n.label.replace('\n', ' / ')}${n.desc.length ? ' — ' + n.desc.join(' / ') : ''}`);
+    const descOf = (n) => scopeJob && n.descJob ? n.desc.filter(t => !n.descJob[t] || n.descJob[t] === scopeJob) : n.desc;
+    const lines = list.map(n => { const d = descOf(n); return `[N${num.get(n.id)}] (${GROUPS[n.group].label}) ${n.label.replace('\n', ' / ')}${d.length ? ' — ' + d.join(' / ') : ''}`; });
     const rel = graph.edges.filter(e => num.has(e.from) && num.has(e.to))
       .map(e => `N${num.get(e.from)} -[${e.label}]-> N${num.get(e.to)}${e.evidence ? ` (근거: ${e.evidence})` : ''}`);
     return { list, num, text: `노드:\n${lines.join('\n')}\n\n관계:\n${rel.join('\n') || '(없음)'}` };
@@ -402,16 +424,30 @@ JSON 만 출력: {"items":[{"id":"경험 id 그대로","summary":"경험 한 줄
   // ---------- ④ 답변 ----------
   async function ask(question) {
     if (!graph.nodes.size) throw new Error('그래프가 비어 있어요. 왼쪽에서 공고를 골라 [그래프 추출]을 먼저 눌러 주세요.');
-    const { seeds, embNote } = await findSeeds(question);
-    const dist = expand(seeds);
-    const ctx = buildContext(dist.keys());
+    const found = await findSeeds(question);
+    const embNote = found.embNote;
+    let seeds = found.seeds;
+    let allowed = null;
+    if (focusJob && graph.nodes.has('job:' + focusJob)) {
+      // 공고를 골라 둔 대화: 그 공고와 이어진 부분 그래프 안에서만 근거를 찾는다
+      // 다른 공고·그 문항·동향 등은 빼고, 역량(공통)과 내 경험만 이 공고 밖에서 가져온다
+      allowed = new Set([...expand(new Map([['job:' + focusJob, 1]])).keys()].filter(id => {
+        const n = graph.nodes.get(id);
+        return n && (n.group === 'comp' || n.group === 'exp' || n.jobs.has(focusJob));
+      }));
+      seeds = new Map([...seeds].filter(([id]) => allowed.has(id)));
+      if (!seeds.has('job:' + focusJob)) seeds.set('job:' + focusJob, 1);
+    }
+    let dist = expand(seeds);
+    if (allowed) dist = new Map([...dist].filter(([id]) => allowed.has(id)));
+    const ctx = buildContext(dist.keys(), allowed ? focusJob : '');
     const history = chat.slice(-6).map(m => `${m.role === 'user' ? '사용자' : 'AI'}: ${m.text}`).join('\n');
     const prompt = `당신은 지원자의 취업 준비를 돕는 채용 분석가입니다. 아래 "지식그래프"만 근거로 질문에 답하세요.
 - 근거로 쓴 노드는 문장 끝에 [N3]처럼 번호를 붙이세요. 그래프에 없는 내용은 추측하지 말고 "그래프에 없음"이라고 말하세요.
 - 공고 간 비교, 공통 역량, 내 경험과 공고 요구 역량의 연결·부족한 부분을 짚어 주면 좋습니다.
 - 한국어로, 핵심부터 간결하게. 필요하면 목록을 쓰세요.
 
-${globalSummary()}
+${focusJob && graph.nodes.has('job:' + focusJob) ? '[대상 공고] ' + graph.nodes.get('job:' + focusJob).label.replace('\n', ' / ') + ' — 이 공고에 대한 질문입니다. 다른 공고 이야기는 비교를 요청받았을 때만 하세요.' : globalSummary()}
 
 [질문과 관련된 부분 그래프]
 ${seeds.size ? ctx.text : '(질문과 직접 이어지는 노드를 찾지 못했어요. 위 전체 요약을 근거로 답하세요.)'}
@@ -552,6 +588,11 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
   function renderChat() {
     const box = $('kg-chat-log');
     if (!box) return;
+    const ttl = $('kg-chat-title');
+    if (ttl) {
+      const jn = focusJob && graph.nodes.get('job:' + focusJob);
+      ttl.textContent = jn ? '💬 ' + jn.label.replace('\n', ' · ') + ' 대화' : '💬 전체 공고 대화';
+    }
     if (!chat.length) {
       box.innerHTML = `<div class="text-[11px] text-slate-500 space-y-1.5">
         <p class="font-bold text-slate-700">예시 질문</p>
@@ -614,17 +655,18 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     if (!q || busy) return;
     if (!hasKey()) { showToast('먼저 🔑 API 연결에서 Gemini 키를 입력해 주세요.', 'error'); openApiKeyModal(); return; }
     input.value = '';
-    chat.push({ role: 'user', text: q });
+    const mine = chat;
+    mine.push({ role: 'user', text: q });
     renderChat();
     busy = true;
     $('kg-chat-send').disabled = true;
     $('kg-chat-send').textContent = '…';
     try {
       const r = await ask(q);
-      chat.push({ role: 'ai', text: r.answer, cited: r.cited, ctxIds: r.ctxIds, note: r.embNote });
-      highlighted = new Set(r.cited.length ? r.cited : r.ctxIds);
+      mine.push({ role: 'ai', text: r.answer, cited: r.cited, ctxIds: r.ctxIds, note: r.embNote });
+      if (mine === chat) highlighted = new Set(r.cited.length ? r.cited : r.ctxIds);
     } catch (e) {
-      chat.push({ role: 'ai', text: '⚠️ ' + e.message });
+      mine.push({ role: 'ai', text: '⚠️ ' + e.message });
     } finally {
       busy = false;
       $('kg-chat-send').disabled = false;
@@ -662,16 +704,16 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     _toggle(id, on) { on ? checked.add(id) : checked.delete(id); renderJobList(); },
     _checkAll(on) { filteredJobs().forEach(j => on ? checked.add(j.id) : checked.delete(j.id)); renderJobList(); },
     _group(g, on) { on ? hiddenGroups.delete(g) : hiddenGroups.add(g); renderGraph(); },
-    _focus(v) { focusJob = v; highlighted = new Set(); renderGraph(); if (network) network.fit(); },
+    _focus(v) { setFocus(v); renderGraph(); renderChat(); if (network) network.fit(); },
     _focusNode(id) {
       if (!network || !graph.nodes.has(id)) return;
-      if (!visData.nodes.get(id)) { focusJob = ''; $('kg-focus').value = ''; hiddenGroups.delete(graph.nodes.get(id).group); renderLegend(); renderGraph(); }
+      if (!visData.nodes.get(id)) { setFocus(''); renderChat(); $('kg-focus').value = ''; hiddenGroups.delete(graph.nodes.get(id).group); renderLegend(); renderGraph(); }
       network.selectNodes([id]); network.focus(id, { scale: 1.2, animation: true }); selectNode(id);
     },
     _highlight(i) { const m = chat[i]; highlighted = new Set((m && (m.cited?.length ? m.cited : m.ctxIds)) || []); renderGraph(); },
     _clearHighlight() { highlighted = new Set(); renderGraph(); },
     _openJob(id) { switchMainTab('jobs'); if (typeof openJobFromList === 'function') openJobFromList(id); },
-    _clearChat() { chat = []; saveChat(); highlighted = new Set(); renderChat(); renderGraph(); },
+    _clearChat() { chat.length = 0; saveChat(); highlighted = new Set(); renderChat(); renderGraph(); },
     _reset() {
       if (!confirm('이 브라우저에 저장된 지식그래프 추출 결과를 모두 지울까요? (공고·경험 데이터는 그대로예요)')) return;
       cache = { jobs: {}, exps: null }; saveCache(); highlighted = new Set(); renderAll();
