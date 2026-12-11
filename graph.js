@@ -117,9 +117,13 @@
     const qs = (j.questions || []).map(q => q.question || q.title).join('\n');
     return hash([j.company, j.role, j.deadline, j.jdRaw || '', JSON.stringify(j.research || {}), qs, (j.jdImageData || '').length].join('|'));
   }
+  // 경험의 역량 이름은 공고들의 역량 이름에 맞춰 붙이므로, 경험이 바뀌거나 공고(역량)가 늘어나면 다시 뽑아야 한다
   function expFingerprint() {
-    return hash(JSON.stringify((state.experiences || []).map(e => [e.id, e.title, e.s, e.a, e.r])));
+    const names = [...new Set(Object.values(cache.jobs).flatMap(c => (c.data?.competencies || []).map(x => norm(x && x.name))))].sort().join(',');
+    return hash(JSON.stringify((state.experiences || []).map(e => [e.id, e.title, e.s, e.a, e.r])) + '|' + names);
   }
+  function hasExpItems() { return (state.experiences || []).some(e => e && (e.title || e.a)); }
+  function expStale() { return !cache.exps || cache.exps.fp !== expFingerprint(); }
   function jobStatus(j) {
     const c = cache.jobs[j.id];
     if (!c) return 'none';
@@ -505,9 +509,8 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
         </span></label>`;
     }).join('');
     const n = [...checked].filter(id => jobs.some(j => j.id === id && jobStatus(j) !== 'ok')).length;  // 보이는 공고 기준
-    const hasExps = (state.experiences || []).some(e => e && (e.title || e.a));
-    const anyGraph = n > 0 || Object.keys(cache.jobs).length > 0;   // 추출된 공고가 하나도 없으면 경험만 따로 뽑지 않는다
-    const expNeed = hasExps && anyGraph && (!cache.exps || cache.exps.fp !== expFingerprint()) ? 1 : 0;
+    // 새 공고를 뽑으면 역량 이름이 늘어나므로 경험 연결도 다시 맞춘다. 공고를 뽑지 않을 때는 경험이 바뀐 경우만.
+    const expNeed = hasExpItems() && (n > 0 || (Object.keys(cache.jobs).length > 0 && expStale())) ? 1 : 0;
     const btn = $('kg-btn-extract');
     btn.textContent = n + expNeed ? `🕸️ 그래프 추출 (Gemini ${n + expNeed}회)` : '🕸️ 그래프 추출 (변경 없음)';
     btn.title = n + expNeed ? `공고 ${n}회 + 경험 창고 역량 추출 ${expNeed}회 (경험을 바꾸지 않으면 다음부터 생략)` : '';
@@ -629,7 +632,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     if (busy) return;
     if (!hasKey()) { showToast('먼저 🔑 API 연결에서 Gemini 키를 입력해 주세요.', 'error'); openApiKeyModal(); return; }
     const jobs = filteredJobs().filter(j => checked.has(j.id) && jobStatus(j) !== 'ok');
-    const needExp = (state.experiences || []).some(e => e && (e.title || e.a)) && (jobs.length > 0 || Object.keys(cache.jobs).length > 0) && (!cache.exps || cache.exps.fp !== expFingerprint());
+    const needExp = hasExpItems() && (jobs.length > 0 || (Object.keys(cache.jobs).length > 0 && expStale()));
     if (!jobs.length && !needExp) { showToast(checked.size ? '새로 추출할 공고가 없어요. 그래프를 다시 그렸어요.' : '추출할 공고를 먼저 체크해 주세요.'); renderAll(); return; }
     busy = true;
     const prog = $('kg-progress');
@@ -650,7 +653,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
       };
       await Promise.all(Array.from({ length: CONCURRENCY }, worker));
       // 경험은 공고 역량 이름을 본 뒤에 뽑아야 이름이 맞춰지므로 마지막에
-      if (needExp) {
+      if (hasExpItems() && expStale()) {
         tick('경험 창고 역량 추출 중');
         try { await extractExperiences(); done++; saveCache(); }
         catch (e) { fail++; showToast('경험 추출 실패: ' + e.message, 'error'); }
