@@ -379,7 +379,7 @@
         <div id="editor-head-row1" class="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
           <div class="flex items-center gap-1.5 flex-wrap">
             <span id="editor-role-badge" class="text-xs font-bold bg-slate-800 text-white px-2.5 py-1 rounded-md">직무</span>
-            <button id="btn-spec-prompt" onclick="openSpecializedPromptModal()" class="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-md bg-purple-600 text-white hover:bg-purple-700 shadow-sm transition">
+            <button id="btn-spec-prompt" onclick="openSpecializedPromptModal()" class="hidden flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-md bg-purple-600 text-white hover:bg-purple-700 shadow-sm transition">
               ✨ 특화 지침
             </button>
             <button onclick="openClaudePromptModal()" id="btn-claude-prompt" class="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 transition shadow-sm">📋 Claude 프롬프트</button>
@@ -3099,11 +3099,6 @@ ${currentDraft}
       const r = job.research || {};
       const rtxt = ['news', 'strategy', 'talent'].map(k => (r[k] || []).filter(x => !/^\s*(Growth-Mindset|Problem Solving|AI-Native Worker)\s*:/i.test(x.text || '')).map(x => '- ' + (x.text || '')).join('\n')).filter(Boolean).join('\n');
       const jd = getJdDisplayText(job).text.slice(0, 14000);
-      const userSpec = job.extra && job.extra.specSource === 'user';
-      const spec = String(job.specializedPrompt || '').trim();
-      const specBlock = !spec ? '(없음)' : userSpec
-        ? '※ 지원자가 직접 작성한 지침입니다. 반드시 따르세요.\n' + spec
-        : '※ 다른 AI가 공고를 보고 자동으로 만든 참고 메모입니다. 경험 이름이나 사실이 [4] 경험 창고와 다를 수 있으니 방향만 참고하고, 경험 선택은 [4]를 보고 직접 판단하세요.\n' + spec;
       return `당신은 대한민국 채용 전문 컨설턴트이자 합격 자기소개서 작성 전문가입니다.
 아래 자료로 이 공고의 자기소개서를 작성해 주세요. 어떤 경험을 어느 문항에 쓸지도 직접 정해 주세요.
 
@@ -3113,35 +3108,34 @@ ${jd}
 [2. 공통 작성 지침]
 ${state.globalPrompt || ''}
 
-[3. 이 공고 ${userSpec ? '특화 지침' : '참고 메모'}]
-${specBlock}
-
-[4. 지원자 경험 창고(STAR) — 전체 ${exps.length}개, tag 로 참조]
+[3. 지원자 경험 창고(STAR) — 전체 ${exps.length}개, tag 로 참조]
 ${JSON.stringify(exps, null, 1)}
 
-[5. 기업 최근 동향 참고]
+[4. 기업 최근 동향 참고]
 ${rtxt || '(없음)'}
 ※ 웹검색 요약이라 틀릴 수 있습니다. 금액·매출·주가 같은 구체적 수치는 쓰지 말고, 사업 방향과 이슈 같은 방향성만 1~2가지 인용하세요.
 
-[6. 작성할 문항]
+[5. 작성할 문항]
 ${JSON.stringify(qs, null, 1)}
 
 작성 순서:
-1단계 · 경험 배정: 문항들을 함께 놓고, 문항마다 중심 경험 1개와 (필요하면) 보조 경험 1개를 [4]에서 고르세요.
- - 공고의 담당업무·자격요건·우대사항과 문항 의도에 가장 잘 맞는 경험을 고르세요.
+1단계 · 공고 분석: [1] 공고 원문에서 이 회사·직무가 가장 원하는 핵심 역량 3~5개를 뽑고, 문항마다 무엇을 보여 줘야 하는지 정하세요. [4] 기업 동향 중 지원동기에 연결할 방향 1~2가지도 고르세요.
+2단계 · 경험 배정: 문항들을 함께 놓고, 문항마다 중심 경험 1개와 (필요하면) 보조 경험 1개를 [3]에서 고르세요.
+ - 1단계의 핵심 역량과 문항 의도에 가장 잘 맞는 경험을 고르세요.
  - 한 경험은 한 문항에서만 중심 경험으로 쓰세요. 다른 문항에서는 보조로만, 다른 각도로 쓸 수 있습니다.
  - 성과 수치가 있는 경험을 우선하세요.
-2단계 · 작성: 배정대로 문항별 초안을 쓰세요.
+3단계 · 작성: 배정대로 문항별 초안을 쓰세요.
 
 작성 규칙:
 - 문항마다 "목표범위" 글자수(공백·줄바꿈 포함)를 지키세요. 제한(limit)을 넘기면 안 됩니다.
-- [4]에 있는 사실·수치만 쓰고 지어내지 마세요.
+- [3]에 있는 사실·수치만 쓰고 지어내지 마세요.
 - 문항 간 중복 금지: 같은 수상·수치·핵심 사실·문장은 한 문항에서만 쓰세요.
 - 문체는 "~했습니다/~입니다" 합쇼체로 통일하세요. 경험 원문이 "~했다"체여도 바꿔 쓰세요.
 - 공통 지침의 문단 구성·문장 길이(80자 이하)·수치 제시 규칙을 문항마다 점검하세요.
 - 공고의 담당업무·자격요건 키워드를 자연스럽게 반영하세요.
 
-출력 방식(네 가지를 순서대로):
+출력 방식(다섯 가지를 순서대로):
+(0) 공고 분석: 채팅 본문에 짧게. 핵심 역량 3~5개(공고 근거 한 줄씩)와 문항별로 보여 줄 것.
 (1) 경험 배정표: 채팅 본문에 표로, 문항 · 중심 경험 · 보조 경험 · 고른 이유(한 줄) · 쓸 수치.
 (2) 읽기용 초안: 문서/캔버스(아티팩트) 기능을 쓸 수 있으면 그 기능으로, 아니면 채팅 본문에 문항별로 "문항 제목 · 공백 포함 N자"와 초안을 보여 주세요. 코드 블록에 넣지 마세요.
 (3) 앱에 붙여넣을 JSON 한 덩어리를 코드 블록으로(본문 줄바꿈은 \\n). (2)와 본문이 글자 하나까지 같아야 합니다. matchedExp 에는 쓴 경험의 tag 를 중심 경험부터 적으세요.
@@ -3158,9 +3152,8 @@ ${JSON.stringify(qs, null, 1)}
       const p = buildClaudePrompt(job);
       document.getElementById('cp-prompt').value = p;
       document.getElementById('cp-sub').textContent = `${job.company} · 문항 ${job.questions.length}개`;
-      const userSpec = job.extra && job.extra.specSource === 'user';
       const nExp = promptExperiences().length;
-      document.getElementById('cp-meta').textContent = `프롬프트 ${p.length.toLocaleString()}자 · 경험 ${nExp}개 전체 포함 · 특화 지침: ${userSpec ? '직접 쓴 지침(우선 적용)' : '자동 생성(참고 메모로 전달)'}`;
+      document.getElementById('cp-meta').textContent = `프롬프트 ${p.length.toLocaleString()}자 · 경험 ${nExp}개 전체 포함 · 공고 분석·경험 배정은 Claude 가 함`;
       const wEl = document.getElementById('cp-warn');
       if (wEl) {
         const audit = (state.experiences || []).map(auditExperience);
@@ -3475,14 +3468,13 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
    - 공고 원문에 문항이 적혀 있으면 문구와 글자수 제한을 그대로 추출하세요.
    - 원문에 없으면 웹 검색으로 이 기업·직무의 이번 채용 자기소개서 문항을 찾으세요.
    - 확인되지 않으면 절대 임의로 만들지 말고 questions 를 빈 배열로, not_found 를 true 로 두세요.`}
-2) 이 공고 전용 특화 작성 지침 3~5개를 작성하세요. 공고의 담당업무·자격요건·우대사항 키워드와 내 경험의 연결 방법을 포함하세요.
+2) (생략)
 3) 웹 검색으로 확인되는 기업 최근 6개월 동향과 처우(초봉·연봉·복지) 리포트를 정리하세요. 검색으로 확인되지 않은 내용은 쓰지 말고, 값을 모르면 '확인 불가'로 표기하세요. 출처 URL은 직접 쓰지 마세요(검색 출처는 시스템이 따로 붙입니다).
 
 반드시 JSON 만 출력:
 {"not_found": false,
  "questions": [{"title": "1. 문항 제목", "question": "문항 원문", "limit": 700}],
- "specialized_prompt": "특화 지침",
- "research": {"news": [{"text": ""}], "strategy": [{"text": ""}], "talent": [{"text": ""}],
+  "research": {"news": [{"text": ""}], "strategy": [{"text": ""}], "talent": [{"text": ""}],
    "compensation": {"entrySalary": "", "avgSalary": "", "bonus": "", "benefits": ""}}}`;
       let analysis = {};
       try { analysis = await geminiCall(analyzePrompt, { json: true, search: true, label: '🆕 공고 등록/RUN › 기업 동향 리서치·문항 추출 (웹검색)', model: 'gemini-3.8-flash' }); analysis._sources = geminiCall.lastSources || []; }
@@ -3497,7 +3489,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
         err.code = 'NO_QUESTIONS';
         throw err;
       }
-      const specPrompt = (analysis.specialized_prompt || '').trim() || buildAutoSpecializedPrompt(company, role, jdRaw);
+      const specPrompt = WRITE ? ((analysis.specialized_prompt || '').trim() || buildAutoSpecializedPrompt(company, role, jdRaw)) : ''; // Claude 작성 방식에서는 공고 해석도 Claude 가 한다
 
       // 1.5단계: 문항 ↔ 경험 벡터 매칭으로 문항별 소재 경험을 코드가 배정 (실패하면 예전 방식: AI가 고름)
       let expPlan = null, planParts = null;
@@ -3573,8 +3565,7 @@ ${expRule}
       }
       const nowStr = getNowFullStr();
       job.extra = job.extra || {};
-      if (job.extra.specSource === 'user' && String(job.specializedPrompt || '').trim()) { /* 직접 쓴 특화 지침은 RUN 이 덮어쓰지 않는다 */ }
-      else { job.specializedPrompt = specPrompt; job.extra.specSource = 'auto'; }
+      if (WRITE) job.specializedPrompt = specPrompt; // 기본 방식에서는 특화 지침을 만들지도 쓰지도 않는다(기존 값은 그대로 둠)
       if (analysis.research) {
         // AI가 적은 출처 주소는 신뢰하지 않고 제거, 웹 검색이 실제로 찾은 출처만 따로 붙임
         ['news', 'strategy', 'talent'].forEach(k => { analysis.research[k] = (analysis.research[k] || []).map(it => ({ text: it.text || '', sourceTitle: '', sourceUrl: '' })); });
@@ -5199,7 +5190,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v81',date:'12-11 14:17'};
+    const APP_BUILD = {v:'v82',date:'12-11 14:27'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
