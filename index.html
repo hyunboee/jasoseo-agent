@@ -619,6 +619,35 @@
           <button onclick="KG._reset()" class="ml-auto text-rose-500">추출 결과 지우기</button>
         </div>
       </div>
+      <div class="px-3 pt-2 pb-2 border-b border-slate-100 space-y-1.5">
+        <input id="kg-search" oninput="KG._filter()" placeholder="회사·직무 검색" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500">
+        <button id="kg-filter-toggle" onclick="KG._toggleFilter()" class="w-full flex items-center justify-between text-xs font-semibold border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 text-slate-600"><span id="kg-filter-label">⚙️ 필터·정렬</span><span id="kg-filter-arrow">▾</span></button>
+        <div id="kg-filter-panel" class="hidden">
+          <select id="kg-status" onchange="KG._filter()" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50">
+            <option value="ALL">전체 상태 보기</option>
+            <option value="수집됨">수집됨 (자소서 전)</option>
+            <option value="작성전">작성전</option>
+            <option value="수정중">수정중</option>
+            <option value="제출완료">제출완료</option>
+          </select>
+          <div id="kg-scale" class="mt-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50">
+            <div class="text-[10px] font-bold text-slate-400 mb-1">기업규모 (여러 개 선택 · 미선택=전체)</div>
+            <div class="flex flex-wrap gap-x-3 gap-y-1">
+              <label class="flex items-center gap-1 text-xs cursor-pointer"><input type="checkbox" value="대기업" onchange="KG._filter()"> 대기업</label>
+              <label class="flex items-center gap-1 text-xs cursor-pointer"><input type="checkbox" value="중견기업" onchange="KG._filter()"> 중견</label>
+              <label class="flex items-center gap-1 text-xs cursor-pointer"><input type="checkbox" value="중소기업" onchange="KG._filter()"> 중소</label>
+              <label class="flex items-center gap-1 text-xs cursor-pointer"><input type="checkbox" value="미상" onchange="KG._filter()"> 미상</label>
+            </div>
+          </div>
+          <select id="kg-sort" onchange="KG._filter()" class="w-full mt-1.5 text-xs border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50">
+            <option value="deadline">⏰ 마감일 임박순</option>
+            <option value="recent">🆕 최근 등록순</option>
+            <option value="default">기본 순서</option>
+          </select>
+          <label class="flex items-center gap-1.5 mt-1.5 text-xs font-semibold text-slate-600 cursor-pointer"><input type="checkbox" id="kg-fav" onchange="KG._filter()"> ♥ 관심만 보기</label>
+        </div>
+        <div class="text-[10px] text-slate-400"><span id="kg-count">0건</span> · 선택·추출은 목록에 보이는 공고 기준</div>
+      </div>
       <div id="kg-job-list" class="flex-1 overflow-y-auto p-2"></div>
     </aside>
 
@@ -1049,15 +1078,15 @@
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v96"></script>
-  <script src="coach.js?v=v96"></script>
-  <script src="graph.js?v=v96"></script>
-  <script src="match.js?v=v96"></script>
-  <script src="runfx.js?v=v96"></script>
+  <script src="app.js?v=v97"></script>
+  <script src="coach.js?v=v97"></script>
+  <script src="graph.js?v=v97"></script>
+  <script src="match.js?v=v97"></script>
+  <script src="runfx.js?v=v97"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v96',date:'12-11 16:08'};
+    const APP_BUILD = {v:'v97',date:'12-11 16:11'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';

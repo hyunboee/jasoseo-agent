@@ -46,6 +46,41 @@
   function $(id) { return document.getElementById(id); }
   function hasKey() { return !!(state.apiKey && state.apiKey.trim().length > 10); }
   function liveJobs() { return (state.jobs || []).filter(j => !isTrashed(j)); }
+  // 공고 메뉴의 필터와 같은 조건(검색·상태·기업규모·관심·정렬)으로 목록을 거른다
+  function filteredJobs() {
+    const kw = ($('kg-search')?.value || '').trim().toLowerCase();
+    const st = $('kg-status')?.value || 'ALL';
+    const sc = [...document.querySelectorAll('#kg-scale input:checked')].map(i => i.value);
+    const fav = !!$('kg-fav')?.checked;
+    const mode = $('kg-sort')?.value || 'deadline';
+    const list = liveJobs().filter(j =>
+      (!fav || (typeof isFav === 'function' && isFav(j))) &&
+      (st === 'ALL' || j.status === st) &&
+      (!sc.length || sc.includes((typeof companyScale === 'function' && companyScale(j)) || '미상')) &&
+      (!kw || ((j.company || '') + ' ' + (j.role || '')).toLowerCase().includes(kw)));
+    if (mode === 'default') return list;
+    const today = new Date().toISOString().slice(0, 10);
+    const ts = (j) => { const t = Date.parse(j.createdAt || ''); return isNaN(t) ? 0 : t; };
+    return [...list].sort((a, b) => {
+      if (mode === 'recent') return ts(b) - ts(a);
+      const rank = (j) => !j.deadline ? 2 : (j.deadline >= today ? 0 : 1);
+      const ra = rank(a), rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      if (ra === 0) return a.deadline.localeCompare(b.deadline);
+      if (ra === 1) return b.deadline.localeCompare(a.deadline);
+      return ts(b) - ts(a);
+    });
+  }
+  function updateFilterLabel() {
+    const bits = [];
+    const st = $('kg-status')?.value; if (st && st !== 'ALL') bits.push(st);
+    const sc = [...document.querySelectorAll('#kg-scale input:checked')].map(i => i.value === '중견기업' ? '중견' : i.value === '중소기업' ? '중소' : i.value);
+    if (sc.length) bits.push(sc.join('·'));
+    if ($('kg-fav')?.checked) bits.push('♥관심');
+    $('kg-filter-label').textContent = bits.length ? '⚙️ 적용 중: ' + bits.join(' · ') : '⚙️ 필터·정렬';
+    $('kg-filter-toggle').classList.toggle('border-indigo-300', bits.length > 0);
+    $('kg-filter-arrow').textContent = $('kg-filter-panel').classList.contains('hidden') ? '▾' : '▴';
+  }
 
   function loadCache() {
     try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if (c && c.jobs) return c; } catch (e) {}
@@ -404,15 +439,19 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
   function renderJobList() {
     const box = $('kg-job-list');
     if (!box) return;
-    const jobs = liveJobs();
-    if (!jobs.length) { box.innerHTML = '<p class="text-xs text-slate-400">공고가 없어요.</p>'; return; }
+    const all = liveJobs();
+    const jobs = filteredJobs();
+    updateFilterLabel();
+    if ($('kg-count')) $('kg-count').textContent = `${jobs.length}건` + (jobs.length !== all.length ? ` / 전체 ${all.length}건` : '');
+    if (!all.length) { box.innerHTML = '<p class="text-xs text-slate-400">공고가 없어요.</p>'; return; }
     // 처음 열면 RUN 을 마쳤거나(리서치·문항 있음) 이미 추출했던 공고를 체크해 둔다
     if (!checked.size && !renderJobList._init) {
-      jobs.forEach(j => { if ((j.questions || []).length || Object.keys(j.research || {}).length) checked.add(j.id); });
+      all.forEach(j => { if ((j.questions || []).length || Object.keys(j.research || {}).length) checked.add(j.id); });
       renderJobList._init = true;
     }
     const badge = { ok: '<span class="text-emerald-600">● 추출됨</span>', stale: '<span class="text-amber-600">● 바뀜</span>', none: '<span class="text-slate-400">○ 미추출</span>' };
-    box.innerHTML = jobs.map(j => {
+    if (!jobs.length) box.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">조건에 맞는 공고가 없어요.</p>';
+    else box.innerHTML = jobs.map(j => {
       const st = jobStatus(j);
       return `<label class="flex items-start gap-2 p-2 rounded-lg hover:bg-slate-50 cursor-pointer">
         <input type="checkbox" class="mt-0.5" ${checked.has(j.id) ? 'checked' : ''} onchange="KG._toggle('${esc(j.id)}', this.checked)">
@@ -422,14 +461,14 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
           <span class="block text-[10px] font-semibold">${badge[st]}</span>
         </span></label>`;
     }).join('');
-    const n = [...checked].filter(id => jobs.some(j => j.id === id && jobStatus(j) !== 'ok')).length;
+    const n = [...checked].filter(id => jobs.some(j => j.id === id && jobStatus(j) !== 'ok')).length;  // 보이는 공고 기준
     const expNeed = !cache.exps || cache.exps.fp !== expFingerprint() ? 1 : 0;
     const btn = $('kg-btn-extract');
     btn.textContent = n + expNeed ? `🕸️ 그래프 추출 (Gemini ${n + expNeed}회)` : '🕸️ 그래프 추출 (변경 없음)';
     btn.disabled = busy;
     const sel = $('kg-focus');
     const cur = sel.value;
-    sel.innerHTML = '<option value="">전체 공고</option>' + jobs.filter(j => cache.jobs[j.id]).map(j => `<option value="${esc(j.id)}">${esc(j.company)} · ${esc(j.role || '')}</option>`).join('');
+    sel.innerHTML = '<option value="">전체 공고</option>' + all.filter(j => cache.jobs[j.id]).map(j => `<option value="${esc(j.id)}">${esc(j.company)} · ${esc(j.role || '')}</option>`).join('');
     sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
   }
 
@@ -536,7 +575,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
   async function extractSelected() {
     if (busy) return;
     if (!hasKey()) { showToast('먼저 🔑 API 연결에서 Gemini 키를 입력해 주세요.', 'error'); openApiKeyModal(); return; }
-    const jobs = liveJobs().filter(j => checked.has(j.id) && jobStatus(j) !== 'ok');
+    const jobs = filteredJobs().filter(j => checked.has(j.id) && jobStatus(j) !== 'ok');
     const needExp = !cache.exps || cache.exps.fp !== expFingerprint();
     if (!jobs.length && !needExp) { showToast('새로 추출할 공고가 없어요. 그래프를 다시 그렸어요.'); renderAll(); return; }
     busy = true;
@@ -619,8 +658,10 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
   window.KG = {
     open, extractSelected, ask: onAsk, buildGraph, compStats,
     _ask: onAsk,
+    _filter() { renderJobList(); },
+    _toggleFilter() { $('kg-filter-panel').classList.toggle('hidden'); updateFilterLabel(); },
     _toggle(id, on) { on ? checked.add(id) : checked.delete(id); renderJobList(); },
-    _checkAll(on) { liveJobs().forEach(j => on ? checked.add(j.id) : checked.delete(j.id)); renderJobList(); },
+    _checkAll(on) { filteredJobs().forEach(j => on ? checked.add(j.id) : checked.delete(j.id)); renderJobList(); },
     _group(g, on) { on ? hiddenGroups.delete(g) : hiddenGroups.add(g); renderGraph(); },
     _focus(v) { focusJob = v; highlighted = new Set(); renderGraph(); if (network) network.fit(); },
     _focusNode(id) {
