@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>자소서 AI 워크스페이스 (링크 자동분석·로그인 대기재개 · 채용 캘린더 · 평가관 심사 · 문항별 AI 챗)</title>
+  <title>자소서 AI 워크스페이스 (채용 캘린더 · 경험 창고 · Claude 자소서 작성)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
@@ -152,7 +152,7 @@
       <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-sm shrink-0">AI</div>
       <div class="min-w-0">
         <h1 class="font-bold text-base text-slate-900 leading-tight truncate">자소서 AI 에이전트 워크스페이스</h1>
-        <p class="text-xs text-slate-500 truncate">링크 자동분석·로그인 재개 · 채용 캘린더 · JD 이미지/원문 · 평가관 심사 · AI 챗</p>
+        <p class="text-xs text-slate-500 truncate">링크 자동분석 · 채용 캘린더 · JD 이미지/원문 · 경험 창고 · Claude 자소서 작성</p>
       </div>
     </div>
 
@@ -383,7 +383,7 @@
               ✨ 특화 지침
             </button>
             <button onclick="openClaudePromptModal()" id="btn-claude-prompt" class="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 transition shadow-sm">📋 Claude 프롬프트</button>
-            <button onclick="runEvaluatorAudit()" id="btn-evaluator-audit" class="flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-md bg-rose-600 text-white hover:bg-rose-700 shadow-sm transition">
+            <button onclick="runEvaluatorAudit()" id="btn-evaluator-audit" style="display:none" class="flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-md bg-rose-600 text-white hover:bg-rose-700 shadow-sm transition">
               ⚖️ 평가관 심사받기 <span id="last-eval-score-badge" class="hidden text-[10px] bg-white text-rose-700 px-1.5 py-0.2 rounded font-extrabold"></span>
             </button>
           </div>
@@ -443,7 +443,7 @@
             <span class="text-[11px] font-semibold text-slate-500">AI 매칭 경험:</span>
             <span id="matched-exp-badge" class="text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded"></span>
           </div>
-          <button id="btn-view-last-eval" onclick="openEvaluationModal()" class="hidden text-[11px] font-bold text-rose-600 hover:underline">
+          <button id="btn-view-last-eval" onclick="openEvaluationModal()" style="display:none" class="hidden text-[11px] font-bold text-rose-600 hover:underline">
             📋 최근 평가관 채점표 다시보기 ↗
           </button>
         </div>
@@ -453,7 +453,7 @@
       <div class="flex-1 flex flex-col md:flex-row overflow-hidden">
         
         <!-- 3-1: 자소서 본문 에디터 -->
-        <div id="essay-editor-box" class="flex-1 p-5 flex flex-col overflow-hidden border-b md:border-b-0 md:border-r border-slate-200 select-text bg-white">
+        <div id="essay-editor-box" class="flex-1 p-5 flex flex-col overflow-hidden select-text bg-white">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-bold text-slate-700">✍️ 현재 자소서 본문 (실시간 반영)</span>
             <span id="live-edit-badge" class="hidden text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded animate-pulse">✨ AI 수정 반영됨</span>
@@ -470,7 +470,7 @@
             </div>
 
             <div class="flex items-center gap-2">
-              <input type="text" id="version-memo-input" placeholder="버전 메모 (예: 평가관 피드백 반영 수정)" class="flex-1 text-xs border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:border-indigo-500" />
+              <input type="text" id="version-memo-input" placeholder="버전 메모 (예: Claude 수정 반영)" class="flex-1 text-xs border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:border-indigo-500" />
               <button onclick="copyEssayText()" class="px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 transition shrink-0">
                 📋 복사
               </button>
@@ -482,7 +482,7 @@
         </div>
 
         <!-- 3-2: 문항별 AI 대화형 수정 챗 패널 -->
-        <div id="chat-panel-box" class="w-full md:w-[310px] h-[280px] md:h-auto bg-slate-50/80 flex flex-col shrink-0 overflow-hidden select-text">
+        <div id="chat-panel-box" style="display:none !important" class="w-full md:w-[310px] h-[280px] md:h-auto bg-slate-50/80 flex flex-col shrink-0 overflow-hidden select-text">
           <div class="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -2010,7 +2010,7 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
     }
 
     // ==========================================
-    // 🧭 인터랙티브 단계별 사용가이드 (8단계)
+    // 🧭 인터랙티브 단계별 사용가이드 (7단계)
     // ==========================================
     const GUIDE_STEPS = [
       {
@@ -2045,7 +2045,7 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
         targetId: 'jd-view-switcher',
         tab: 'jobs',
         desc: '줄글이 답답할 때는 [🖼️ 이미지로 보기]로 채용 포스터 카드나 공고 캡처 이미지를 보고, 문장에 형광펜을 칠하고 싶을 때는 [📄 원문으로 보기]로 전환할 수 있습니다.',
-        tip: '원문 모드에서 형광펜으로 칠해둔 핵심 구절은 AI 챗 수정과 평가관 심사 시에도 우선 반영됩니다!',
+        tip: '원문 모드에서 형광펜으로 칠해둔 핵심 구절은 다시 열어도 그대로 남아 있어 공고를 빠르게 훑어볼 수 있습니다.',
         tryLabel: '⚡ [📄 원문으로 보기]로 전환해보기',
         action: () => {
           switchMainTab('jobs');
@@ -2054,7 +2054,7 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
         }
       },
       {
-        title: '5단계: 기업 6개월 동향·연봉·복지 리포트 & 특화 지침',
+        title: '5단계: 기업 6개월 동향·연봉·복지 리포트',
         targetId: 'research-accordion-box',
         tab: 'jobs',
         desc: '접이식 [Gemini 기업 6개월 동향 리포트]를 펼치면 최근 뉴스·사업 방향·신입 초봉·평균 연봉·성과급·주요 복지 정보와 출처 링크를 확인할 수 있으며, 우측 [✨ 특화 지침]에는 이 공고만의 공략 전략이 자동 생성됩니다.',
@@ -2068,36 +2068,19 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
         }
       },
       {
-        title: '6단계: 문항별 AI 대화형 수정 챗',
-        targetId: 'chat-panel-box',
+        title: '6단계: Claude 에게 자소서 맡기기',
+        targetId: 'btn-claude-prompt',
         tab: 'jobs',
-        desc: '문항마다 독립된 전용 채팅창이 있습니다. "첫 문장 두괄식을 더 강렬하게 바꿔줘", "수치 성과를 보강해줘"처럼 대화하듯 입력하면 왼쪽 본문이 즉시 수정됩니다.',
-        tip: '자주 쓰는 수정 요청은 채팅창 바로 위의 빠른 수정 칩 버튼(✨ 두괄식 강화 등)으로 한 번에 실행할 수 있습니다.',
-        tryLabel: '⚡ [✨ 두괄식 강화] 직접 눌러보기',
-        action: () => {
-          switchMainTab('jobs');
-          closeAllModalsExceptGuide();
-          quickChatPrompt('첫 문장(두괄식)을 더 임팩트 있게 다듬어줘');
-        }
+        desc: 'RUN 으로 문항을 만든 뒤 [📋 Claude 프롬프트]를 누르면 공고·경험 창고·공통 지침·기업 동향이 담긴 프롬프트가 만들어집니다. Claude 채팅에 붙여넣으면 공고 분석 → 경험 배정 → 초안 → 확인 목록이 나옵니다.',
+        tip: 'Claude 답변의 JSON 을 오른쪽 칸에 붙여넣고 저장하면 자동 검사가 돌고, 고칠 점이 있으면 수정 요청문을 복사해 같은 채팅에 붙이면 됩니다.',
+        tryLabel: '⚡ Claude 프롬프트 창 열어보기',
+        action: () => { switchMainTab('jobs'); closeAllModalsExceptGuide(); openClaudePromptModal(); }
       },
       {
-        title: '7단계: 현직 평가관 심사받기 & 원클릭 보완',
-        targetId: 'btn-evaluator-audit',
-        tab: 'jobs',
-        desc: '글을 다듬은 뒤 [⚖️ 평가관 심사받기]를 누르면 4대 채점 기준표(100점 만점)와 채점 방식, 감점 요인, 예상 면접 꼬리질문까지 냉정하게 진단해 줍니다.',
-        tip: '채점표 하단의 [🪄 평가관 지적사항 반영해 AI 챗으로 즉시 보완하기] 버튼을 누르면 지적사항까지 한 번에 고쳐줍니다.',
-        tryLabel: '⚡ 현직 평가관 심사 직접 실행하기',
-        action: () => {
-          switchMainTab('jobs');
-          closeAllModalsExceptGuide();
-          runEvaluatorAudit();
-        }
-      },
-      {
-        title: '8단계: 버전 히스토리 비교 & 복원',
+        title: '7단계: 버전 히스토리 비교 & 복원',
         targetId: 'btn-history-modal',
         tab: 'jobs',
-        desc: '직접 저장하거나 AI 챗으로 수정할 때마다 v1, v2, v3... 버전이 자동으로 누적됩니다. 수정하다가 이전 버전이 더 마음에 들면 언제든 클릭 한 번으로 복원할 수 있습니다.',
+        desc: '직접 저장하거나 Claude 초안을 붙여넣을 때마다 v1, v2, v3... 버전이 자동으로 누적됩니다. 수정하다가 이전 버전이 더 마음에 들면 언제든 클릭 한 번으로 복원할 수 있습니다.',
         tip: '좌/중/우 패널 사이의 세로 경계선을 마우스로 드래그해 각 칸의 너비도 내 모니터에 맞게 조절해 보세요!',
         tryLabel: '⚡ 버전 히스토리 창 열어보기',
         action: () => {
@@ -5190,7 +5173,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v82',date:'12-11 14:27'};
+    const APP_BUILD = {v:'v83',date:'12-11 14:33'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
