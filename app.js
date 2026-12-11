@@ -998,7 +998,7 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
     ];
 
     function closeAllModalsExceptGuide() {
-      ['eval-modal', 'api-key-modal', 'global-prompt-modal', 'specialized-prompt-modal', 'history-modal', 'new-job-modal', 'exp-modal', 'error-alert-modal'].forEach(id => {
+      ['api-key-modal', 'global-prompt-modal', 'specialized-prompt-modal', 'history-modal', 'new-job-modal', 'exp-modal', 'error-alert-modal'].forEach(id => {
         document.getElementById(id).classList.add('hidden');
       });
     }
@@ -1073,331 +1073,12 @@ JSON 만 출력: {"jd_clean": "정리된 공고 본문", "essay_questions": ["�
     // ==========================================
     // ⚖️ 현직 서류 평가관 냉정 심사
     // ==========================================
-    function normalizeEvalResult(raw, q, draft) {
-      const txt = (v) => typeof v === 'string' ? v : (v && typeof v === 'object' ? (v.text || v.comment || v.question || v.reason || JSON.stringify(v)) : String(v ?? ''));
-      const arr = (v) => (Array.isArray(v) ? v : (v ? [v] : [])).map(txt).filter(Boolean);
-      const criteria = (Array.isArray(raw.criteria) ? raw.criteria : []).map((c, i) => ({
-        name: txt(c.name) || `${i + 1}번 항목`,
-        score: Math.max(0, Number(c.score) || 0),
-        max: Number(c.max) || 25,
-        rubric: txt(c.rubric),
-        comment: txt(c.comment)
-      }));
-      let total = Number(raw.total_score);
-      if (!isFinite(total) || total <= 0) total = criteria.reduce((a, c) => a + c.score, 0);
-      total = Math.min(100, Math.round(total));
-      return {
-        total_score: total,
-        verdict: txt(raw.verdict) || (total >= 80 ? '서류 합격권' : total >= 70 ? '보완 후 지원 권장' : '재작성 권장'),
-        one_line_comment: txt(raw.one_line_comment) || '평가 결과를 확인해 주세요.',
-        scoring_basis_summary: txt(raw.scoring_basis_summary) || `현재 글자수 ${draft.length}자 / 제한 ${q.limit}자`,
-        criteria,
-        strengths: arr(raw.strengths),
-        weaknesses: arr(raw.weaknesses),
-        sentence_rewrites: (Array.isArray(raw.sentence_rewrites) ? raw.sentence_rewrites : []).map(r => ({ before: txt(r.before), after: txt(r.after), reason: txt(r.reason) })).filter(r => r.before || r.after),
-        interview_questions: arr(raw.interview_questions),
-        auto_fix_instruction: txt(raw.auto_fix_instruction)
-      };
-    }
 
-    async function runEvaluatorAudit() {
-      if (isEvaluating) return;
-      const job = getCurrentJob();
-      const q = getCurrentQuestion();
-      const currentDraft = document.getElementById('essay-textarea').value.trim();
 
-      if (!currentDraft || currentDraft.length < 30) {
-        return showToast('⚠️ 심사할 자소서 본문이 너무 짧습니다. 먼저 초안을 작성해 주세요!', 'error');
-      }
 
-      const btn = document.getElementById('btn-evaluator-audit');
-      const originalHtml = btn.innerHTML;
-      btn.innerHTML = `<span class="animate-spin">⏳</span> 현직 평가관 채점 중...`;
-      btn.disabled = true;
-      isEvaluating = true;
 
-      try {
-        let evalResult = null;
-        const highlightedText = extractHighlightedSnippets(job);
 
-        if (state.apiKey && state.apiKey.trim().length > 10) {
-          const model = state.geminiModel || 'gemini-3.5-flash-lite';
-          const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`;
 
-          const evalPrompt = `
-당신은 대한민국 대기업 및 유망 중견기업(소비재/뷰티/커머스/서비스)의 10년 차 현직 인사팀 서류 평가관이자 실무 팀장입니다.
-지원자의 자기소개서를 아래 [4대 절대 채점 루브릭(총 100점)]에 따라 냉정하고 객관적으로 평가하세요.
-
-[평가 대상 공고]
-- 기업명 / 직무: ${job.company} / ${job.role}
-- 채용공고 원문(JD): ${getJdDisplayText(job).text.slice(0, 9000)}
-- 지원자가 형광펜으로 강조한 핵심 JD 문장: ${highlightedText || '없음'}
-- 기업 최근 6개월 동향: ${JSON.stringify(job.research || {}).slice(0, 2500)}
-- 문항 질문: ${q.question} (글자수 제한: 공백 포함 ${q.limit}자)
-
-[지원자 제출 자소서 본문 (현재 글자수: ${currentDraft.length}자)]
-${currentDraft}
-
-[반드시 아래 JSON 스키마로만 응답]
-{
-  "total_score": 82,
-  "verdict": "서류 합격권 (보완 시 최상위권)",
-  "one_line_comment": "평가관 한줄 총평",
-  "scoring_basis_summary": "이번 심사에서 적용된 핵심 근거 요약",
-  "criteria": [
-    {"name": "1. 문항 의도 및 두괄식 전달력", "score": 21, "max": 25, "rubric": "소제목 핵심 요약 + 첫 문장 결론 제시 + 문단 가독성", "comment": "구체적 채점 근거"},
-    {"name": "2. 직무(JD) 적합성 및 기업 이해도", "score": 20, "max": 25, "rubric": "JD 담당업무 키워드 매칭 + 기업 최근 6개월 동향 연결", "comment": "구체적 채점 근거"},
-    {"name": "3. 경험의 구체성 및 정량적 성과(STAR)", "score": 22, "max": 25, "rubric": "S→A→R 논리 구조 + 문제해결 액션 디테일 + 정량 수치", "comment": "구체적 채점 근거"},
-    {"name": "4. 진정성 및 표현력·분량 준수", "score": 19, "max": 25, "rubric": "AI 상투어 배제 + 현업 용어 + 글자수 85~98% 충족", "comment": "구체적 채점 근거"}
-  ],
-  "strengths": ["강점 1", "강점 2"],
-  "weaknesses": ["약점 1", "약점 2"],
-  "sentence_rewrites": [
-    {"before": "원문 문장", "after": "수정 제안 문장", "reason": "수정이 필요한 이유"}
-  ],
-  "interview_questions": ["예상 꼬리질문 1", "예상 꼬리질문 2"],
-  "auto_fix_instruction": "AI 에디터에게 전달할 구체적 수정 지시문"
-}
-`;
-          let raw;
-          try { raw = await geminiCall(evalPrompt, { json: true, label: '✍️ 자소서 에디터 › 평가관 채점', ctx: window.__curCtx && window.__curCtx() }); }
-          catch (e1) { raw = await geminiCall(evalPrompt, { json: true, label: '✍️ 자소서 에디터 › 평가관 채점 (자동 재시도)', ctx: window.__curCtx && window.__curCtx() }); }   // 한 번 더 재시도
-          evalResult = normalizeEvalResult(raw, q, currentDraft);
-        } else {
-          await new Promise(r => setTimeout(r, 750));
-          evalResult = buildDemoEvaluationReport(currentDraft, job, q, highlightedText);
-        }
-
-        q.lastEvaluation = evalResult;
-        saveState();
-        // 채점 중 표시로 바뀐 버튼(점수 배지 포함)을 먼저 원래대로 되돌린 뒤 배지를 갱신해야 함
-        btn.innerHTML = originalHtml;
-        btn.disabled = false;
-        updateEvalBadges();
-        openEvaluationModal();
-
-      } catch (err) {
-        showToast(`평가관 심사 중 오류: ${err.message}`, 'error');
-        if (!/API|키|quota|429/i.test(err.message || '') ) {} 
-      } finally {
-        btn.innerHTML = originalHtml;
-        btn.disabled = false;
-        isEvaluating = false;
-        updateEvalBadges();
-      }
-    }
-
-    function buildDemoEvaluationReport(draft, job, q, highlightedText) {
-      const charRatio = Math.round((draft.length / q.limit) * 100);
-      const isShort = charRatio < 75;
-      const score = isShort ? 68 : 83;
-      return {
-        total_score: score,
-        verdict: isShort ? '보류 (분량 부족 및 보완 필요)' : '서류 합격권 (80점대 중반)',
-        one_line_comment: isShort
-          ? `현재 글자 수가 제한(${q.limit}자)의 ${charRatio}% 수준으로 짧아 역량을 충분히 어필하지 못하고 있습니다. 구체적 실행 과정을 보강해야 합니다.`
-          : `${job.company}의 최근 사업 방향과 본인의 정량적 성과(180% 증가, 115% 달성)를 매끄럽게 연결했으나, 입사 후 첫 3개월 실행 계획이 조금 더 구체화되면 최상위권 합격이 가능합니다.`,
-        scoring_basis_summary: `채점 기준: ① 문항·두괄식(25점) + ② JD·기업동향 적합성(25점) + ③ STAR 구체성·수치(25점) + ④ 표현력·분량 85~98% 준수(25점) 합산 | 현재 글자수 비율: ${charRatio}% (${draft.length}/${q.limit}자)${highlightedText ? ' | 형광펜 강조 JD 문장 대조 반영됨' : ''}`,
-        criteria: [
-          {
-            name: '1. 문항 의도 및 두괄식 전달력',
-            score: 22,
-            max: 25,
-            rubric: '첫 줄 소제목 요약(10점) + 첫 문장 결론 제시(10점) + 문단 호흡·가독성(5점)',
-            comment: '소제목과 첫 문장에서 핵심 결론을 명확히 제시하여 바쁜 평가관도 5초 만에 핵심 역량을 파악할 수 있습니다.'
-          },
-          {
-            name: '2. 직무(JD) 적합성 및 기업 이해도',
-            score: 21,
-            max: 25,
-            rubric: 'JD 담당업무·자격요건 키워드 매칭(15점) + 기업 최근 6개월 동향 연결(10점)',
-            comment: `${job.company}의 핵심 사업 키워드를 자연스럽게 녹여냈으나, JD 우대사항의 데이터 분석 툴 활용 근거가 한 줄 더 보강되면 좋습니다.`
-          },
-          {
-            name: '3. 경험의 구체성 및 정량적 성과(STAR)',
-            score: isShort ? 15 : 22,
-            max: 25,
-            rubric: 'S→A→R 논리 인과관계(10점) + 행동(Action) 디테일(8점) + 정량 수치(7점)',
-            comment: '수치 성과(180%, 64%)는 매우 매력적이나, 그 성과를 만들기 위해 어떤 가설을 세우고 수정했는지(Action의 디테일)가 조금 더 드러나야 합니다.'
-          },
-          {
-            name: '4. 진정성 및 표현력·분량 준수',
-            score: isShort ? 10 : 18,
-            max: 25,
-            rubric: 'AI 상투어·미사여구 배제(10점) + 현업 언어 구사(8점) + 글자수 85~98% 충족(7점)',
-            comment: `현재 공백 포함 ${draft.length}자(제한 대비 ${charRatio}%)입니다. 마지막 문장의 포부 표현을 추상적 다짐 대신 구체적 액션으로 바꾸는 것을 권장합니다.`
-          }
-        ],
-        strengths: [
-          '추상적인 성격 장점 나열 대신 실제 현장에서 고객 행동 변화를 이끌어낸 수치 성과(180% 증가 등)를 전면에 배치함',
-          `${job.company}의 최신 비즈니스 맥락과 지원자의 경험을 억지스럽지 않게 연결함`
-        ],
-        weaknesses: [
-          '문제 해결 과정(Action)에서 "기획하여 끌어올린 경험이 있습니다"로 요약되어, 구체적으로 어떤 시행착오와 데이터 판단을 거쳤는지 설명이 생략됨',
-          '입사 후 포부 문장이 "극대화하는 마케터가 되겠습니다"라는 다소 일반적인 다짐으로 마무리됨'
-        ],
-        sentence_rewrites: [
-          {
-            before: '입사 후에도 고객 반응 데이터를 실시간으로 분석하고 빠르게 콘텐츠를 개선하여 신규 고객 전환율을 극대화하는 마케터가 되겠습니다.',
-            after: `입사 후에는 초기 3개월간 ${job.company}의 핵심 타겟별 숏폼 이탈 구간 데이터를 분석하고, 주간 단위 A/B 테스트를 통해 상세페이지·캠페인 전환율을 즉각 끌어올리는 실행형 마케터로 기여하겠습니다.`,
-            reason: '추상적인 포부 대신 입사 직후 실행할 구체적 방법론(A/B 테스트, 이탈 구간 분석)을 제시해 실무 준비도를 증명'
-          }
-        ],
-        interview_questions: [
-          `방문객 수를 180% 늘렸다고 했는데, 이벤트 참여자가 실제 구매나 브랜드 팬덤 전환으로 이어진 비율은 어떻게 측정했나요?`,
-          `우리 회사(${job.company})의 현재 마케팅 캠페인 중 가장 아쉽다고 느낀 점 하나와 본인이 담당자라면 어떻게 바꿀지 말씀해 주세요.`
-        ],
-        auto_fix_instruction: `평가관 피드백을 반영해 다음 3가지를 수정해줘: 1) 경험의 문제 해결(Action) 단계에서 데이터 판단 근거와 구체적 실행 디테일을 보강하고, 2) 마지막 입사 후 포부를 추상적 다짐 대신 A/B 테스트·전환율 개선 등 구체적 실무 액션으로 바꾸며, 3) 전체 분량을 공백 포함 ${Math.round(q.limit * 0.92)}자 내외로 맞춰줘.`
-      };
-    }
-
-    function updateEvalBadges() {
-      const q = getCurrentQuestion();
-      const scoreBadge = document.getElementById('last-eval-score-badge');
-      const viewLastBtn = document.getElementById('btn-view-last-eval');
-      if (q && q.lastEvaluation) {
-        scoreBadge.textContent = `${q.lastEvaluation.total_score}점`;
-        scoreBadge.classList.remove('hidden');
-        viewLastBtn.classList.remove('hidden');
-      } else {
-        scoreBadge.classList.add('hidden');
-        viewLastBtn.classList.add('hidden');
-      }
-    }
-
-    function openEvaluationModal() {
-      const job = getCurrentJob();
-      const q = getCurrentQuestion();
-      const ev = q?.lastEvaluation;
-      if (!ev) return;
-
-      document.getElementById('eval-target-info').textContent = `${job.company} · ${job.role} | ${q.title}`;
-      const badge = document.getElementById('eval-verdict-badge');
-      badge.textContent = `${ev.verdict} (${ev.total_score}점 / 100점)`;
-      badge.className = ev.total_score >= 80
-        ? 'text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500 text-white'
-        : ev.total_score >= 70
-        ? 'text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-amber-500 text-white'
-        : 'text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-rose-500 text-white';
-
-      const body = document.getElementById('eval-modal-body');
-      body.innerHTML = `
-        <div class="bg-slate-800 text-slate-100 rounded-xl p-4 shadow-sm space-y-2">
-          <div class="flex items-center justify-between flex-wrap gap-2">
-            <span class="text-xs font-bold text-amber-400 flex items-center gap-1.5">📐 평가관 채점 방식 및 감점 루브릭 안내</span>
-            <span class="text-[11px] bg-white/10 px-2.5 py-0.5 rounded text-slate-300">100점 만점 (4대 영역 × 각 25점)</span>
-          </div>
-          <p class="text-xs text-slate-300 leading-relaxed">
-            본 채점은 실제 대기업·중견기업 인사팀 및 실무 팀장의 서류 평가 기준표(Rubric)를 기반으로 <strong>① JD 원문 키워드 매칭률</strong>, <strong>② 형광펜 강조 핵심 구절 반영 여부</strong>, <strong>③ 기업 최근 6개월 동향 연결성</strong>, <strong>④ STAR 인과관계 및 AI 상투어("열정과 도전정신" 등) 감점 규칙</strong>을 교차 검증하여 산출됩니다.
-          </p>
-          <div class="text-[11px] text-indigo-200 bg-white/5 px-3 py-2 rounded-lg border border-white/10">
-            <strong>이번 채점 적용 근거:</strong> ${escapeHtml(ev.scoring_basis_summary || 'JD 원문 및 기업 6개월 동향 대조 · 글자수 비율 및 STAR 논리 구조 검증 완료')}
-          </div>
-          <div class="grid grid-cols-3 gap-2 pt-1 text-center text-[11px]">
-            <div class="bg-emerald-500/20 border border-emerald-400/30 rounded-lg py-1.5 px-2 text-emerald-200">
-              <strong>80점 이상:</strong> 서류 합격권
-            </div>
-            <div class="bg-amber-500/20 border border-amber-400/30 rounded-lg py-1.5 px-2 text-amber-200">
-              <strong>70~79점:</strong> 보완 후 지원 권장
-            </div>
-            <div class="bg-rose-500/20 border border-rose-400/30 rounded-lg py-1.5 px-2 text-rose-200">
-              <strong>70점 미만:</strong> 탈락 위험 (재작성 필요)
-            </div>
-          </div>
-        </div>
-
-        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex items-center gap-5">
-          <div class="w-20 h-20 rounded-2xl ${ev.total_score >= 80 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'} border-2 flex flex-col items-center justify-center shrink-0">
-            <span class="text-2xl font-black leading-none">${ev.total_score}</span>
-            <span class="text-[10px] font-bold mt-1">/ 100점</span>
-          </div>
-          <div>
-            <span class="text-[11px] font-bold text-slate-400 uppercase">현직 평가관 종합 코멘트</span>
-            <p class="text-sm font-bold text-slate-900 mt-1 leading-relaxed">"${escapeHtml(ev.one_line_comment)}"</p>
-          </div>
-        </div>
-
-        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <h4 class="font-bold text-xs text-slate-800 mb-3">📊 항목별 세부 채점표 및 평가 기준</h4>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            ${(ev.criteria || []).map(c => {
-              const pct = Math.round((c.score / c.max) * 100);
-              const barColor = pct >= 85 ? 'bg-emerald-500' : pct >= 70 ? 'bg-indigo-500' : 'bg-rose-500';
-              return `
-                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
-                  <div class="flex items-center justify-between">
-                    <span class="font-bold text-xs text-slate-900">${escapeHtml(c.name)}</span>
-                    <span class="font-extrabold text-xs text-indigo-700">${c.score} / ${c.max}점</span>
-                  </div>
-                  ${c.rubric ? `<div class="text-[10px] font-semibold text-indigo-600 bg-indigo-50/80 px-2 py-0.5 rounded border border-indigo-100">배점 기준: ${escapeHtml(c.rubric)}</div>` : ''}
-                  <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                    <div class="${barColor} h-full rounded-full" style="width: ${pct}%"></div>
-                  </div>
-                  <p class="text-[11px] text-slate-600 leading-relaxed pt-1">${escapeHtml(c.comment)}</p>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div class="bg-emerald-50/60 rounded-xl border border-emerald-200 p-4">
-            <h4 class="font-bold text-xs text-emerald-900 mb-2">👍 평가관이 높게 본 합격 포인트</h4>
-            <ul class="space-y-1.5 text-xs text-emerald-950 leading-relaxed">
-              ${(ev.strengths || []).map(s => `<li class="flex items-start gap-1.5"><span class="font-bold text-emerald-600">•</span><span>${escapeHtml(s)}</span></li>`).join('')}
-            </ul>
-          </div>
-          <div class="bg-rose-50/60 rounded-xl border border-rose-200 p-4">
-            <h4 class="font-bold text-xs text-rose-900 mb-2">⚠️ 감점 요인 및 보완 필요 사항</h4>
-            <ul class="space-y-1.5 text-xs text-rose-950 leading-relaxed">
-              ${(ev.weaknesses || []).map(w => `<li class="flex items-start gap-1.5"><span class="font-bold text-rose-600">•</span><span>${escapeHtml(w)}</span></li>`).join('')}
-            </ul>
-          </div>
-        </div>
-
-        ${(ev.sentence_rewrites && ev.sentence_rewrites.length > 0) ? `
-          <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
-            <h4 class="font-bold text-xs text-slate-800">✍️ 평가관 추천 문장 업그레이드 (Before → After)</h4>
-            ${ev.sentence_rewrites.map(rw => `
-              <div class="space-y-2 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                <div class="text-rose-700 bg-rose-50/80 p-2.5 rounded-lg border border-rose-100">
-                  <strong class="block text-[10px] uppercase mb-0.5">Before (아쉬운 표현)</strong>
-                  ${escapeHtml(rw.before)}
-                </div>
-                <div class="text-emerald-800 bg-emerald-50/80 p-2.5 rounded-lg border border-emerald-100">
-                  <strong class="block text-[10px] uppercase mb-0.5">After (고득점 수정 제안)</strong>
-                  ${escapeHtml(rw.after)}
-                </div>
-                <p class="text-[11px] text-slate-500">💡 <strong>수정 이유:</strong> ${escapeHtml(rw.reason)}</p>
-              </div>
-            `).join('')}
-          </div>
-        ` : ''}
-
-        <div class="bg-amber-50/70 rounded-xl border border-amber-200 p-4">
-          <h4 class="font-bold text-xs text-amber-900 mb-2">🎯 이 자소서 기반 실제 면접 예상 압박·꼬리질문</h4>
-          <ul class="space-y-1.5 text-xs text-amber-950 leading-relaxed">
-            ${(ev.interview_questions || []).map((iq, i) => `<li><strong>Q${i+1}.</strong> ${escapeHtml(iq)}</li>`).join('')}
-          </ul>
-        </div>
-      `;
-
-      document.getElementById('eval-modal').classList.remove('hidden');
-    }
-
-    function closeEvaluationModal() {
-      document.getElementById('eval-modal').classList.add('hidden');
-    }
-
-    function applyEvaluationFixViaChat() {
-      const q = getCurrentQuestion();
-      const ev = q?.lastEvaluation;
-      if (!ev) return;
-      closeEvaluationModal();
-      const instruction = ev.auto_fix_instruction || '방금 평가관이 지적한 감점 요인과 문장 개선 제안을 모두 반영해서 고득점 버전으로 수정해줘.';
-      document.getElementById('chat-input').value = instruction;
-      sendChatMessage();
-    }
 
     // ==========================================
     // ↔️ 3단 레이아웃 패널 너비 드래그 리사이저
@@ -2385,42 +2066,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
 
     // 특화 지침에 이름이 나온 경험 찾기. "N번 문항"이 함께 적혀 있으면 qi(0부터)도 돌려준다.
     // 경험 제목의 단어(대소문자 무시) 중 다른 경험 제목에 없는 단어가 지침에 있으면 그 경험을 언급한 것으로 본다.
-    function specMentions(spec) {
-      const out = [];
-      if (!spec) return out;
-      const exps = state.experiences || [];
-      const toks = e => String(e.title || '').toLowerCase().split(/[^0-9a-z가-힣]+/).filter(t => t.length >= 3);
-      const df = {}; exps.forEach(e => new Set(toks(e)).forEach(t => { df[t] = (df[t] || 0) + 1; }));
-      const segs = String(spec).toLowerCase().split(/\n+|(?=\s\d+\.\s*\[)/).filter(x => x.trim());
-      segs.forEach(seg => {
-        const m = seg.match(/(\d)\s*번\s*문항/);
-        const qi = m ? Number(m[1]) - 1 : null;
-        const cand = exps.filter(e => { const t = toks(e).filter(x => df[x] === 1 && seg.includes(x)); return t.some(x => x.length >= 4) || t.length >= 2; });
-        if (cand.length !== 1) return; // 모호하면 건드리지 않는다
-        const prev = out.find(o => String(o.exp.id) === String(cand[0].id));
-        if (prev) { if (prev.qi == null && qi != null) prev.qi = qi; return; }
-        out.push({ exp: cand[0], qi });
-      });
-      return out;
-    }
     // 특화 지침이 "N번 문항 ... 경험명" 식으로 경험을 지정하면 그 경험을 해당 문항의 중심 경험으로 우선 배정한다
-    function applySpecOverrides(expPlan, questions, spec) {
-      const forced = [];
-      if (!expPlan || !spec) return forced;
-      specMentions(spec).forEach(({ exp: e, qi }) => {
-        if (qi == null || !(qi >= 0 && qi < expPlan.items.length)) return;
-        const it = expPlan.items[qi];
-        if (it.primary && String(it.primary.id) === String(e.id)) return;
-        // 이미 다른 문항의 중심 경험이면 옮기지 않는다
-        if (expPlan.items.some((o, k) => k !== qi && o.primary && String(o.primary.id) === String(e.id))) return;
-        const old = it.primary;
-        it.primary = { id: String(e.id), title: e.title, score: it.primary ? it.primary.score : 0, forced: true };
-        it.secondary = (old && String(old.id) !== String(e.id)) ? { id: old.id, title: old.title, score: old.score } : it.secondary;
-        forced.push(`${qi + 1}번 문항 ← ${e.title}`);
-      });
-      expPlan.forced = forced;
-      return forced;
-    }
     async function generateEssaysForJob(job, onStep = () => {}, opts = {}) {
       const WRITE = !!opts.write; // 기본: 문항·경험 배정까지만 하고 초안은 Claude 에게 받아 붙여넣는다
       const company = job.company || '';
@@ -2472,7 +2118,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
       let expPlan = null, planParts = null;
       if (window.Match && WRITE) { // 기본(Claude 작성) 모드에서는 경험 배정도 Claude 가 한다
         onStep(`문항 ${questions.length}개의 의도를 풀어 쓰고 내 경험 ${(state.experiences || []).length}개와 벡터로 비교하는 중`, 2);
-        try { expPlan = await Match.plan(job, questions, { jd: jdRaw }); applySpecOverrides(expPlan, questions, specPrompt); planParts = Match.promptParts(expPlan); }
+        try { expPlan = await Match.plan(job, questions, { jd: jdRaw }); planParts = Match.promptParts(expPlan); }
         catch (e) { console.warn('경험 배정 실패, AI 자동 선택으로 진행:', e); job.planWarning = '경험 자동 배정 실패: ' + e.message; expPlan = null; }
         if (expPlan) job.planWarning = null;
       }
@@ -3002,7 +2648,6 @@ JSON 만 출력: {"matchedExp": "활용한 핵심 경험 제목", "draft": "완�
       document.getElementById('version-count-badge').textContent = `v${latestVersion.v} (${q.versions.length}개)`;
       document.getElementById('essay-textarea').value = latestVersion.text;
       updateCharCount();
-      updateEvalBadges();
       renderChatMessages();
     }
 
