@@ -11,7 +11,7 @@
   const CACHE_KEY = 'jasoseo_kg_v1';
   const CHAT_KEY = 'jasoseo_kg_chat_v1';
   const VIS_SRC = 'https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js';
-  const JD_MAX = 14000;
+  const JD_MAX = 24000;   // 수집 원문은 본문 뒤에 [상세 요강]이 붙어 길다 — 앞부분만 자르면 담당업무·자격요건이 빠진다
   const MAX_CTX_NODES = 70;    // 답변 프롬프트에 넣는 노드 수 상한
   const EMB_TOP = 8;           // 임베딩으로 고르는 시작 노드 수
   const EMB_MIN = 0.45;        // 이 유사도 미만은 시작 노드로 쓰지 않는다
@@ -139,6 +139,15 @@
     return [...names.values()].slice(0, 150);
   }
 
+  // RUN 때 Claude 프롬프트에 넣는 것과 같은 정리된 공고 원문(메뉴 같은 잡음 제거)
+  function jdTextFor(j) {
+    try { if (typeof getJdDisplayText === 'function') return String(getJdDisplayText(j).text || ''); } catch (e) {}
+    return String(j.jdRaw || '');
+  }
+  function extractCounts(c) {
+    const d = (c && c.data) || {};
+    return { comp: (d.competencies || []).length, talent: (d.talent || []).length, trend: (d.trends || []).length, duty: (d.duties || []).length };
+  }
   async function extractJob(j) {
     const r = j.research || {};
     const qs = (j.questions || []).map((q, i) => ({ idx: i, question: q.question || q.title || '' })).filter(q => q.question);
@@ -147,7 +156,7 @@
 ${j.jdImageData ? '공고가 이미지로도 첨부되어 있습니다. 이미지 안의 글자·표도 읽어서 함께 반영하세요.\n' : ''}
 [기업명 / 직무 / 마감] ${j.company || ''} / ${j.role || ''} / ${j.deadline || ''}
 [채용공고 원문]
-${String(j.jdRaw || '').slice(0, JD_MAX) || '(원문 없음 — 첨부 이미지 참고)'}
+${jdTextFor(j).slice(0, JD_MAX) || '(원문 없음 — 첨부 이미지 참고)'}
 
 [기업 리서치(웹검색 결과 요약)]
 ${JSON.stringify({ news: r.news, strategy: r.strategy, talent: r.talent, compensation: r.compensation })}
@@ -180,6 +189,13 @@ JSON 만 출력:
     if (m) files = [{ mime: m[1], data: m[2] }];
     const data = await geminiCall(prompt, { json: true, files, label: '🕸️ 지식그래프 › 공고 개체·관계 추출' + (files ? ' (JD 이미지 포함)' : ''), ctx: (j.company || '') + ' · ' + (j.role || '') });
     cache.jobs[j.id] = { fp: jobFingerprint(j), at: new Date().toISOString(), data };
+    const k = extractCounts(cache.jobs[j.id]);
+    if (!k.comp) {
+      const why = [];
+      if (jdTextFor(j).length < 300) why.push(`공고 원문이 짧아요(${jdTextFor(j).length}자)`);
+      if (!j.jdImageData) why.push('JD 이미지가 없어요');
+      showToast(`${j.company}: 역량을 한 개도 못 뽑았어요.${why.length ? ' ' + why.join(' · ') + '.' : ''} 공고 원문을 확인한 뒤 다시 추출해 보세요.`, 'error');
+    }
   }
 
   async function extractExperiences() {
@@ -210,14 +226,18 @@ JSON 만 출력: {"items":[{"id":"경험 id 그대로","summary":"경험 한 줄
   function expStat() {
     const items = cache.exps?.data?.items;
     if (!items) return '';
-    let comps = 0, linked = 0;
-    for (const e of graph.edges) {
-      if (!e.from.startsWith('exp:') || e.label !== '보유') continue;
-      comps++;
-      if (neighbors(e.to).some(x => x.id.startsWith('job:'))) linked++;
-    }
     const total = cache.exps.total ?? items.length;
-    return `경험 ${total}개 중 ${items.length}개 분석 · 뽑힌 역량 ${comps}개 · 공고 역량과 연결 ${linked}개`;
+    const head = `경험 ${total}개 중 ${items.length}개 분석`;
+    const hasExp = (cid) => neighbors(cid).some(x => x.id.startsWith('exp:'));
+    if (focusJob && graph.nodes.has('job:' + focusJob)) {
+      // 고른 공고 기준: 이 공고가 요구하는 역량 중 내 경험과 이어진 것
+      const comps = neighbors('job:' + focusJob).filter(x => x.id.startsWith('comp:'));
+      const linked = comps.filter(x => hasExp(x.id)).length;
+      return `${head} · 이 공고의 역량 ${comps.length}개 중 내 경험과 연결 ${linked}개`;
+    }
+    const jobComps = [...graph.nodes.values()].filter(n => n.group === 'comp' && neighbors(n.id).some(x => x.id.startsWith('job:')));
+    const linked = jobComps.filter(n => hasExp(n.id)).length;
+    return `${head} · 공고 역량 ${jobComps.length}개 중 내 경험과 연결 ${linked}개`;
   }
 
   // ---------- ② 그래프 만들기 (추출 결과 → 노드·간선, API 호출 없음) ----------
@@ -530,7 +550,7 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
         <span class="min-w-0 flex-1">
           <span class="block text-xs font-bold text-slate-800 truncate">${esc(j.company)}</span>
           <span class="block text-[11px] text-slate-500 truncate">${esc(j.role || '')}${j.jdImageData ? ' · 🖼️' : ''}</span>
-          <span class="block text-[10px] font-semibold">${badge[st]}</span>
+          <span class="block text-[10px] font-semibold">${badge[st]}${(() => { const c = cache.jobs[j.id]; if (!c) return ''; const k = extractCounts(c); return k.comp ? ` <span class="text-slate-400 font-medium">· 역량 ${k.comp} · 인재상 ${k.talent} · 동향 ${k.trend}</span>` : ' <span class="text-rose-600">· ⚠ 역량 0 (원문 확인)</span>'; })()}</span>
         </span></label>`;
     }).join('');
     // 체크한 공고는 이미 추출됐어도 모두 대상(이미 추출된 공고는 지우고 다시 추출). 보이는 공고 기준
