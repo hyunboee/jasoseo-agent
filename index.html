@@ -4779,5 +4779,35 @@ ${userInstruction}
   </script>
   <script src="coach.js"></script>
   <script src="match.js"></script>
+
+  <script>
+    // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
+    const APP_BUILD = {v:'v69',date:'12-11 11:05'};
+    (function () {
+      const el = document.createElement('div');
+      el.id = 'app-version';
+      el.className = 'fixed top-0 right-1 z-[120] text-[10px] font-mono leading-none px-1.5 py-0.5 rounded-b bg-slate-100/90 text-slate-500 select-none';
+      el.textContent = APP_BUILD.v + (APP_BUILD.date ? ' · ' + APP_BUILD.date : '');
+      el.title = '현재 화면의 버전이에요. 수정사항이 반영됐는지 확인할 때 보세요.';
+      document.body.appendChild(el);
+      let warned = false;
+      async function check() {
+        try {
+          const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' });
+          if (!r.ok) return;
+          const j = await r.json();
+          if (j && j.v && j.v !== APP_BUILD.v) {
+            warned = true;
+            el.className = el.className.replace('bg-slate-100/90 text-slate-500', 'bg-amber-400 text-slate-900 font-bold cursor-pointer');
+            el.textContent = '🔄 새 버전 ' + j.v + ' · 눌러서 새로고침 (지금 ' + APP_BUILD.v + ')';
+            el.onclick = () => location.reload();
+          }
+        } catch (e) {}
+      }
+      check();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && !warned) check(); });
+      setInterval(() => { if (!warned) check(); }, 5 * 60 * 1000);
+    })();
+  </script>
 </body>
 </html>
