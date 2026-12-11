@@ -996,6 +996,7 @@
             <label class="text-xs font-bold text-slate-700">① 프롬프트 복사 → Claude 채팅에 붙여넣기</label>
             <button onclick="copyClaudePrompt()" class="text-xs font-bold px-3 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700">📋 프롬프트 복사</button>
           </div>
+          <div id="cp-warn" class="hidden mb-1.5 text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded-lg px-3 py-2"></div>
           <textarea id="cp-prompt" readonly rows="9" class="w-full flex-1 border border-slate-200 rounded-lg px-3 py-2 text-[11px] bg-slate-50 font-mono"></textarea>
           <p id="cp-meta" class="text-[11px] text-slate-500 mt-1"></p>
         </div>
@@ -3083,7 +3084,7 @@ ${currentDraft}
       const exps = state.experiences || [];
       const tag = {}, expList = [];
       const clean = (v) => typeof v === 'string'
-        ? v.replace(/\(\s*확인\s*필요[^)]*\)/g, '').split('\n').filter((ln, i, arr) => !(ln.trim() === '' && (i === 0 || arr[i - 1].trim() === ''))).join('\n').trim()
+        ? v.replace(/\(\s*확인\s*필요[^)]*\)/g, '').split('\n').filter(ln => !/^\s*(?:[-•·*]|\d+[.)])?\s*$/.test(ln) || ln.trim() === '').filter((ln, i, arr) => !(ln.trim() === '' && (i === 0 || arr[i - 1].trim() === ''))).join('\n').trim()
         : v;
       const useExp = (pick) => {
         if (!pick) return null;
@@ -3105,7 +3106,7 @@ ${currentDraft}
       const usePlan = !!plan && expList.length > 0;
       const expBlock = usePlan ? expList : exps.map(({ id, ...r }) => { Object.keys(r).forEach(k => { r[k] = clean(r[k]); }); return r; });
       const r = job.research || {};
-      const rtxt = ['news', 'strategy', 'talent'].map(k => (r[k] || []).map(x => '- ' + (x.text || '')).join('\n')).filter(Boolean).join('\n');
+      const rtxt = ['news', 'strategy', 'talent'].map(k => (r[k] || []).filter(x => !/^\s*(Growth-Mindset|Problem Solving|AI-Native Worker)\s*:/i.test(x.text || '')).map(x => '- ' + (x.text || '')).join('\n')).filter(Boolean).join('\n');
       const comp = r.compensation ? Object.entries(r.compensation).filter(([k, v]) => v && !/source/i.test(k)).map(([k, v]) => `${k}: ${v}`).join(' / ') : '';
       const jd = getJdDisplayText(job).text.slice(0, 14000);
       return `당신은 대한민국 채용 전문 컨설턴트이자 합격 자기소개서 작성 전문가입니다.
@@ -3134,13 +3135,20 @@ ${JSON.stringify(qs, null, 1)}
 ${usePlan ? '- 각 문항은 "중심경험"을 핵심 소재로 STAR 구조로 쓰고, "보조경험"은 꼭 필요할 때만 한두 문장 보조로 쓰세요. 그 밖의 경험은 쓰지 마세요. [3] 특화 지침에 경험 지정이 있어도 이 배정이 우선하며 나머지 지침은 따르세요.' : '- 경험 창고에서 문항에 가장 맞는 경험을 골라 STAR 구조로 쓰세요.'}
 - 경험에 있는 사실·수치만 쓰고 지어내지 마세요. "(확인 필요…)"로 표시된 수치는 쓰지 마세요.
 - 공통 지침의 문장 길이·수치 제시·문단 구성 규칙을 문항마다 점검하세요.
+- 문항 간 중복 금지: 같은 수상·수치·핵심 사실·문장은 한 문항에서만 쓰세요. 다른 문항에서 같은 경험이 다시 필요하면 다른 각도(다른 행동·다른 배움)로 쓰고, 같은 표현을 반복하지 마세요.
 - 문체는 "~했습니다/~입니다" 합쇼체로 통일하세요. 경험 원문이 "~했다"체여도 합쇼체로 바꿔 쓰세요.
 - 공고의 담당업무·자격요건 키워드를 자연스럽게 반영하세요.
 
-출력 방식(두 가지를 모두 해 주세요):
+출력 방식(세 가지를 모두 해 주세요):
 (1) 먼저 제가 바로 읽을 수 있게, 문서/캔버스(아티팩트) 기능을 쓸 수 있으면 그 기능으로, 쓸 수 없으면 채팅 본문에 문항별로 "문항 제목 · 공백 포함 N자"와 완성 초안을 보기 좋게 보여 주세요. 코드 블록에 넣지 마세요.
 (2) 그다음 앱에 붙여넣을 수 있도록, 같은 내용을 아래 JSON 한 덩어리로 코드 블록에 출력하세요(본문 줄바꿈은 \\n). (1)과 (2)의 본문은 글자 하나까지 같아야 합니다.
-{"essays":[{"index":1,"title":"문항 제목","draft":"소제목과 본문이 있는 완성 초안"}]}`;
+{"essays":[{"index":1,"title":"문항 제목","draft":"소제목과 본문이 있는 완성 초안"}]}
+(3) 마지막으로 "제출 전 확인 목록"을 채팅 본문에 짧게 써 주세요(JSON 안에는 넣지 마세요):
+ 가. 자소서에 쓴 기업 관련 주장(조직개편·사업 재편 등) — 공식 출처로 확인이 필요한 것
+ 나. 경험 원문에 없는데 제가 추론하거나 보강해 쓴 표현
+ 다. 특화 지침이나 경험 배정 때문에 쓰지 못한 소재와 이유
+ 라. 문항이 요구했지만 자료에 없어 쓰지 못한 내용(예: 단점) — 제가 알려 줘야 할 것
+ 마. 문항별 최종 글자수`;
     }
     function openClaudePromptModal() {
       const job = getCurrentJob();
@@ -3148,17 +3156,19 @@ ${usePlan ? '- 각 문항은 "중심경험"을 핵심 소재로 STAR 구조로 �
       const p = buildClaudePrompt(job);
       document.getElementById('cp-prompt').value = p;
       document.getElementById('cp-sub').textContent = `${job.company} · 문항 ${job.questions.length}개`;
-      let note = '';
+      let note = '', warn = '';
       try {
         const plan = job.extra && job.extra.expPlan && job.extra.expPlan.byQ;
         if (plan) {
           const assigned = new Set(); Object.values(plan).forEach(it => [it.primary, it.secondary].forEach(x => x && assigned.add(String(x.id))));
           const spec = job.specializedPrompt || '';
           const miss = (state.experiences || []).filter(e => !assigned.has(String(e.id)) && String(e.title || '').split(/[^0-9A-Za-z가-힣]+/).some(t => t.length >= 4 && spec.includes(t))).map(e => e.title);
-          if (miss.length) note = ` · ⚠ 특화 지침이 언급했지만 배정되지 않은 경험: ${miss.join(', ')} (필요하면 🧭 경험 배정 탭에서 문항에 지정하세요)`;
+          if (miss.length) warn = `⚠ 특화 지침이 언급했지만 배정되지 않은 경험: ${miss.join(', ')} — 필요하면 🧭 경험 배정 탭에서 문항에 지정한 뒤 프롬프트를 다시 여세요.`;
         }
       } catch (e) {}
+      if (job.extra && job.extra.expPlan && job.extra.expPlan.forced && job.extra.expPlan.forced.length) note = ' · 🔧 특화 지침 지정 반영: ' + job.extra.expPlan.forced.join(', ');
       document.getElementById('cp-meta').textContent = `프롬프트 ${p.length.toLocaleString()}자` + note;
+      const wEl = document.getElementById('cp-warn'); if (wEl) { wEl.textContent = warn; wEl.classList.toggle('hidden', !warn); }
       document.getElementById('cp-result').value = '';
       document.getElementById('cp-msg').textContent = '';
       document.getElementById('claude-prompt-modal').classList.remove('hidden');
@@ -3329,6 +3339,31 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
       if (problems.length) alert((fatal ? '작업을 중단했어요.\n\n' : '') + (okNames.length ? '✅ 작성 완료: ' + okNames.join(', ') + '\n\n' : '') + '아래 공고는 작성하지 못했어요.\n\n' + problems.join('\n') + (problems.some(p => p.includes('문항')) ? '\n\n문항을 찾지 못한 공고는 해당 공고를 열어 오른쪽 화면에 자소서 문항을 직접 붙여넣은 뒤 다시 작성해 주세요.' : ''));
     }
 
+    // 특화 지침이 "N번 문항 ... 경험명" 식으로 경험을 지정하면 그 경험을 해당 문항의 중심 경험으로 우선 배정한다
+    function applySpecOverrides(expPlan, questions, spec) {
+      const forced = [];
+      if (!expPlan || !spec) return forced;
+      const exps = state.experiences || [];
+      const toks = e => String(e.title || '').split(/[^0-9A-Za-z가-힣]+/).filter(t => t.length >= 3);
+      const df = {}; exps.forEach(e => new Set(toks(e)).forEach(t => { df[t] = (df[t] || 0) + 1; }));
+      const segs = String(spec).split(/\n+|(?=\s\d+\.\s*\[)/).filter(x => x.trim());
+      segs.forEach(seg => {
+        const m = seg.match(/(\d)\s*번\s*문항/); if (!m) return;
+        const qi = Number(m[1]) - 1; if (!(qi >= 0 && qi < expPlan.items.length)) return;
+        const cand = exps.filter(e => { const t = toks(e).filter(x => df[x] === 1 && seg.includes(x)); return t.some(x => x.length >= 4) || t.length >= 2; });
+        if (cand.length !== 1) return; // 모호하면 건드리지 않는다
+        const e = cand[0], it = expPlan.items[qi];
+        if (it.primary && String(it.primary.id) === String(e.id)) return;
+        // 다른 문항의 중심 경험이면 이동 방지: 이미 다른 문항 중심이면 그대로 둔다
+        if (expPlan.items.some((o, k) => k !== qi && o.primary && String(o.primary.id) === String(e.id))) return;
+        const old = it.primary;
+        it.primary = { id: String(e.id), title: e.title, score: it.primary ? it.primary.score : 0, forced: true };
+        it.secondary = (old && String(old.id) !== String(e.id)) ? { id: old.id, title: old.title, score: old.score } : it.secondary;
+        forced.push(`${qi + 1}번 문항 ← ${e.title}`);
+      });
+      expPlan.forced = forced;
+      return forced;
+    }
     async function generateEssaysForJob(job, onStep = () => {}, opts = {}) {
       const WRITE = !!opts.write; // 기본: 문항·경험 배정까지만 하고 초안은 Claude 에게 받아 붙여넣는다
       const company = job.company || '';
@@ -3381,7 +3416,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
       let expPlan = null, planParts = null;
       if (window.Match) {
         onStep(`문항 ${questions.length}개의 의도를 풀어 쓰고 내 경험 ${(state.experiences || []).length}개와 벡터로 비교하는 중`, 2);
-        try { expPlan = await Match.plan(job, questions, { jd: jdRaw }); planParts = Match.promptParts(expPlan); }
+        try { expPlan = await Match.plan(job, questions, { jd: jdRaw }); applySpecOverrides(expPlan, questions, specPrompt); planParts = Match.promptParts(expPlan); }
         catch (e) { console.warn('경험 배정 실패, AI 자동 선택으로 진행:', e); job.planWarning = '경험 자동 배정 실패: ' + e.message; expPlan = null; }
         if (expPlan) job.planWarning = null;
       }
@@ -3482,7 +3517,7 @@ ${expRule}
       if (expPlan) {
         const byQ = {};
         job.questions.forEach((q, i) => { if (expPlan.items[i]) byQ[q.id] = expPlan.items[i]; });
-        job.extra.expPlan = { at: expPlan.at, model: expPlan.model, cap: expPlan.cap, byQ };
+        job.extra.expPlan = { at: expPlan.at, model: expPlan.model, cap: expPlan.cap, byQ, forced: expPlan.forced || [] };
       } else delete job.extra.expPlan;
       job.needsQuestions = false;
       job.status = '수정중';
@@ -5074,7 +5109,7 @@ ${userInstruction}
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v78',date:'12-11 13:42'};
+    const APP_BUILD = {v:'v79',date:'12-11 14:00'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
