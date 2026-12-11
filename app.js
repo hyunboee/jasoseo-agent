@@ -129,14 +129,12 @@
     // ==========================================
     // 🔗 새 공고 등록: 링크(URL) 자동 분석 + 로그인 대기·재개 + 실패 알림
     // ==========================================
-    function openNewJobModal(mode = 'url') {
+    function openNewJobModal() {
       document.getElementById('new-job-modal').classList.remove('hidden');
-      switchNewJobMode(mode);
     }
 
     function closeNewJobModal() {
       document.getElementById('new-job-modal').classList.add('hidden');
-      resetUrlIngestUi();
     }
 
     function switchNewJobMode(mode) {
@@ -2028,6 +2026,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
       if (ids.length >= 5 && !confirm(`${ids.length}건의 자소서를 작성해요. 공고당 AI를 2번 호출하고 몇 분 걸릴 수 있어요. 계속할까요?`)) return;
       isRunningBatch = true;
       updateRunButton();
+      if (window.RunFX) RunFX.start(ids.length);
       const prog = document.getElementById('run-progress');
       prog.classList.remove('hidden');
       showToast(`▶ 자소서 작성을 시작해요 (${ids.length}건)`, 'info');
@@ -2040,7 +2039,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
         const label = `${i + 1}/${ids.length} · ${job.company}`;
         prog.textContent = `작성 중 ${label}`;
         try {
-          await generateEssaysForJob(job, (step, stage) => setRunBanner(stage ? { job: `${ids.length > 1 ? `[공고 ${i + 1}/${ids.length}] ` : ''}${job.company}`, stage, step } : `${label} — ${step}`));
+          await generateEssaysForJob(job, (step, stage) => { if (window.RunFX && stage) RunFX.update({ job: job.company, role: job.role, idx: i + 1, total: ids.length, stage, step }); setRunBanner(stage ? { job: `${ids.length > 1 ? `[공고 ${i + 1}/${ids.length}] ` : ''}${job.company}`, stage, step } : `${label} — ${step}`); });
           done++; okNames.push(job.company);
           if (job.fitWarning) problems.push(`• ${job.company}: 글자수 보정 후에도 ${job.fitWarning} — 채팅으로 줄여 달라고 요청해 주세요`);
           runSelected.delete(id);
@@ -2055,6 +2054,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
         }
       }
       setRunBanner('');
+      if (window.RunFX) RunFX.stop(done > 0, done, ids.length);
       isRunningBatch = false;
       prog.textContent = `완료 ${done}건` + (problems.length ? ` · 확인 필요 ${problems.length}건` : '');
       renderJobList();
@@ -3328,12 +3328,13 @@ ${userInstruction}
 
     function addNewJobManual() {
       const company = document.getElementById('new-company').value.trim();
-      const role = document.getElementById('new-role').value.trim() || '마케팅/기획';
-      const deadline = document.getElementById('new-deadline').value || '2026-12-31';
-      const jdRaw = document.getElementById('new-jd-raw').value.trim() || '[담당업무]\n채용공고 원문을 붙여넣어 주세요.';
-      const q1 = document.getElementById('new-q1').value.trim() || '지원동기와 입사 후 포부를 작성해주세요.';
+      const role = document.getElementById('new-role').value.trim() || '직무 미입력';
+      const deadline = document.getElementById('new-deadline').value || '';
+      const jdRaw = document.getElementById('new-jd-raw').value.trim();
+      const urlIn = (document.getElementById('new-url') || {}).value || '';
       const imgFile = document.getElementById('new-jd-img-file').files?.[0];
       if (!company) return showFailureAlert('기업명이 입력되지 않았습니다.', '기업명을 입력한 뒤 다시 등록해 주세요.');
+      if (!jdRaw && !imgFile) return showFailureAlert('공고 내용이 없습니다.', '공고 원문을 붙여넣거나 캡처 이미지를 첨부해 주세요.');
 
       const finalizeAdd = (imageDataUrl) => {
         const newId = 'job-' + Date.now();
@@ -3344,30 +3345,12 @@ ${userInstruction}
           role,
           deadline,
           status: '작성전',
-          url: `https://search.naver.com/search.naver?query=${encodeURIComponent(company + ' 채용')}`,
-          jdRaw: jdRaw,
+          url: urlIn.trim() || `https://search.naver.com/search.naver?query=${encodeURIComponent(company + ' 채용')}`,
+          jdRaw: jdRaw || '(공고 이미지로 등록됨 — [원문 분석 (AI 정리)]로 글자를 뽑아 주세요)',
           jdImageData: imageDataUrl,
           jdHighlightedHtml: null,
-          specializedPrompt: buildAutoSpecializedPrompt(company, role, jdRaw),
-          research: {
-            news: [{ text: `${company} 최근 6개월 주요 뉴스 요약을 입력하거나 Python 에이전트가 자동 수집합니다.`, sourceTitle: '뉴스 검색 바로가기', sourceUrl: `https://search.naver.com/search.naver?query=${encodeURIComponent(company)}` }],
-            strategy: [{ text: '핵심 사업 방향 분석 대기 중', sourceTitle: '기업 정보', sourceUrl: `https://search.naver.com/search.naver?query=${encodeURIComponent(company)}` }],
-            talent: [{ text: '인재상 분석 대기 중', sourceTitle: '채용 페이지', sourceUrl: `https://search.naver.com/search.naver?query=${encodeURIComponent(company + ' 인재상')}` }]
-          },
-          questions: [{
-            id: 'q-' + Date.now(),
-            title: '1번 문항',
-            question: q1,
-            limit: 700,
-            matchedExp: state.experiences[0]?.title || '경험 창고 참고',
-            lastEvaluation: null,
-            chatHistory: [{
-              role: 'ai',
-              text: `[1번 문항] 전용 AI 수정 채팅창입니다. 초안을 작성하거나 수정할 방향을 말씀해 주세요!`,
-              time: getNowTime()
-            }],
-            versions: [{ v: 1, time: getNowFullStr(), memo: '초기 문항 생성', text: '' }]
-          }]
+          research: { news: [], strategy: [], talent: [] },
+          questions: []
         });
         selectedJobId = newId;
         selectedQuestionIdx = 0;
@@ -3376,7 +3359,7 @@ ${userInstruction}
         closeNewJobModal();
         switchMainTab('jobs');
         renderAll();
-        showToast(`✅ [${company}] 새 채용공고가 등록되었습니다!`, 'success');
+        showToast(`✅ [${company}] 공고를 등록했어요. 자소서는 RUN 으로 만들 수 있어요.`, 'success');
       };
 
       if (imgFile) {
@@ -3651,7 +3634,38 @@ ${userInstruction}
       document.getElementById('auth-password').value = '';
       await loadFromSupabase();
       if (typeof updateApiStatusBadge === 'function') updateApiStatusBadge();
+      try { maybeShowNewJobsPopup(session.user && session.user.email); } catch (e) { console.warn(e); }
     }
+
+    // 접속할 때 마지막으로 확인한 뒤 새로 수집된 공고가 있으면 알림. 계정(이메일)별로 기억하고, "다시 보지 않기"를 눌러야만 더 안 뜬다.
+    let newJobsAcct = '';
+    function maybeShowNewJobsPopup(email) {
+      newJobsAcct = String(email || 'anon').toLowerCase();
+      let mute = false, last = ''; try { mute = localStorage.getItem('jasoseo_newjobs_mute_' + newJobsAcct) === '1'; last = localStorage.getItem('jasoseo_newjobs_seen_' + newJobsAcct) || ''; } catch (e) {}
+      if (mute) return;
+      const since = last ? Date.parse(last) : Date.now() - 2 * 86400000; // 처음 접속이면 최근 2일치만
+      const fresh = state.jobs.filter(j => !isTrashed(j) && Date.parse(j.createdAt || '') > since)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      if (!fresh.length) { try { localStorage.setItem('jasoseo_newjobs_seen_' + newJobsAcct, new Date().toISOString()); } catch (e) {} return; }
+      const rows = fresh.slice(0, 8).map(j => `<li class="py-1 border-b border-slate-100 last:border-0"><b>${escapeHtml(j.company || '')}</b> · ${escapeHtml(j.role || '')}<span class="text-slate-400">${j.deadline ? ' · ~' + escapeHtml(j.deadline) : ''}</span></li>`).join('');
+      document.getElementById('newjobs-body').innerHTML = `<div class="mb-2 font-bold text-slate-800">${last ? '마지막으로 확인한 뒤' : '최근 2일 동안'} <span class="text-indigo-600">${fresh.length}건</span>이 새로 들어왔어요.</div><ul>${rows}</ul>${fresh.length > 8 ? `<div class="mt-1 text-slate-500">… 외 ${fresh.length - 8}건</div>` : ''}`;
+      document.getElementById('newjobs-modal').classList.remove('hidden');
+    }
+    function closeNewJobsPopup() {
+      document.getElementById('newjobs-modal').classList.add('hidden');
+      try { localStorage.setItem('jasoseo_newjobs_seen_' + newJobsAcct, new Date().toISOString()); } catch (e) {}
+    }
+    function muteNewJobsPopup() {
+      try { localStorage.setItem('jasoseo_newjobs_mute_' + newJobsAcct, '1'); } catch (e) {}
+      closeNewJobsPopup();
+      showToast('이 계정에서는 새 공고 알림을 더 띄우지 않아요.', 'info');
+    }
+    function viewNewJobs() {
+      closeNewJobsPopup();
+      state.jobSort = 'recent'; try { saveState(); } catch (e) {}
+      switchMainTab('jobs'); renderJobList();
+    }
+
 
     async function signOut() {
       if (!supabaseClient) return;
