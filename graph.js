@@ -564,6 +564,8 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     btn.title = n + expNeed ? `공고 ${n}회 + 경험 창고 역량 추출 ${expNeed}회` : '';
     const pr = $('kg-plan'); if (pr) pr.textContent = n + expNeed ? `공고 ${n}회${redoN ? `(다시 추출 ${redoN})` : ''} + 경험 창고 ${expNeed}회` : '';
     btn.disabled = busy;
+    const mb = $('kg-mbar-extract'); if (mb) { mb.textContent = n ? `🕸️ ${n}개 추출` : '🕸️ 추출'; mb.disabled = busy; }
+    const mp = $('kg-mbar-pick'); if (mp) mp.textContent = n ? `📋 공고 선택 (${n})` : '📋 공고 선택';
     const sel = $('kg-focus');
     const cur = sel.value;
     sel.innerHTML = '<option value="">전체 공고</option>' + all.filter(j => cache.jobs[j.id]).map(j => `<option value="${esc(j.id)}">${esc(j.company)} · ${esc(j.role || '')}</option>`).join('');

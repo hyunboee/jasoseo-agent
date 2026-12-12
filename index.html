@@ -149,6 +149,7 @@
       #view-graph > :nth-child(2) { order: -1; flex: none; }
       #kg-stage { flex: none; height: 62dvh; min-height: 320px; }
       #view-graph > aside:first-child { max-height: none; }
+      #view-graph { padding-bottom: 64px; }
     }
   </style>
 </head>
@@ -715,6 +716,11 @@
         <button id="kg-chat-send" type="submit" class="px-3 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">보내기</button>
       </form>
     </aside>
+      <!-- 휴대폰 전용: 공고 고르기·추출 바로가기 (화면 아래에 고정) -->
+    <div id="kg-mbar" class="md:hidden fixed left-0 right-0 z-30 flex gap-2 px-3 py-2 bg-white/95 border-t border-slate-200" style="bottom:calc(49px + env(safe-area-inset-bottom))">
+      <button id="kg-mbar-pick" onclick="document.getElementById('kg-job-list').scrollIntoView({behavior:'smooth',block:'center'})" class="flex-1 px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700">📋 공고 선택</button>
+      <button id="kg-mbar-extract" onclick="document.getElementById('kg-btn-extract').click()" class="flex-1 px-3 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white disabled:opacity-50">🕸️ 추출</button>
+    </div>
   </main>
 
   <main id="view-history" class="hidden flex-1 overflow-y-auto p-6 select-text">
@@ -1117,15 +1123,15 @@
   <!-- 토스트 알림 컨테이너 -->
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v111"></script>
-  <script src="coach.js?v=v111"></script>
-  <script src="graph.js?v=v111"></script>
-  <script src="match.js?v=v111"></script>
-  <script src="runfx.js?v=v111"></script>
+  <script src="app.js?v=v112"></script>
+  <script src="coach.js?v=v112"></script>
+  <script src="graph.js?v=v112"></script>
+  <script src="match.js?v=v112"></script>
+  <script src="runfx.js?v=v112"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v111',date:'12-12 11:24'};
+    const APP_BUILD = {v:'v112',date:'12-12 11:28'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';
