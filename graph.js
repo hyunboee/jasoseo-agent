@@ -6,7 +6,7 @@
 //       ③ 검색 — 질문에서 시작 노드(seed)를 찾고(이름 일치 + 임베딩 유사도 + 화면에서 고른 노드)
 //          2단계 이웃까지 넓혀 부분 그래프를 만든다.
 //       ④ 답변 — 부분 그래프를 [N번호] 사실 목록으로 바꿔 Gemini 에 넣고, 답변이 인용한 노드를 그래프에 강조한다.
-// 저장: 추출 결과·채팅은 이 브라우저(localStorage)에만 둔다. Supabase 스키마는 바꾸지 않는다.
+// 저장: 추출 결과·채팅·노드 위치는 이 브라우저(localStorage)에 두고, 로그인 상태면 Supabase kg_store 에도 올려 기기 간(PC↔휴대폰)에 공유한다.
 (function () {
   const CACHE_KEY = 'jasoseo_kg_v1';
   const CHAT_KEY = 'jasoseo_kg_chat_v1';
@@ -929,7 +929,64 @@ ${history ? '[이전 대화]\n' + history + '\n' : ''}
     renderChat();
   }
 
+  // ---------- 기기 간 동기화 (Supabase kg_store: id = cache / chat / pos) ----------
+  // 합치기 규칙: 공고별 추출은 더 최근 것, 경험 분석은 더 최근 것, 대화는 더 긴 쪽, 위치는 없는 것만 채움. 지우는 동작은 동기화하지 않는다(합집합).
+  let pushTimer = 0, pulled = false;
+  function sbc() { try { return typeof supabaseClient !== 'undefined' ? supabaseClient : null; } catch (e) { return null; } }
+  function schedulePush() {
+    if (!sbc()) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(pushRemote, 1500);
+  }
+  async function pushRemote() {
+    const c = sbc(); if (!c || !pulled) return;          // 아직 받아오기 전이면 올리지 않는다(덮어쓰기 방지)
+    try {
+      const now = new Date().toISOString();
+      const chatOut = {};
+      Object.keys(chats).forEach(k => { if (chats[k] && chats[k].length) chatOut[k] = chats[k].slice(-40); });
+      await c.from('kg_store').upsert([
+        { id: 'cache', data: cache, updated_at: now },
+        { id: 'chat', data: chatOut, updated_at: now },
+        { id: 'pos', data: pos, updated_at: now },
+      ]);
+    } catch (e) { console.warn('kg sync push', e); }
+  }
+  async function pullRemote() {
+    const c = sbc(); if (!c || pulled) return false;
+    let changed = false;
+    try {
+      const { data, error } = await c.from('kg_store').select('id,data');
+      if (error) throw error;
+      const by = {}; (data || []).forEach(r => { by[r.id] = r.data || {}; });
+      const rc = by.cache;
+      if (rc && rc.jobs) {
+        Object.keys(rc.jobs).forEach(id => {
+          const a = cache.jobs[id], b = rc.jobs[id];
+          if (!a || String(b.at || '') > String(a.at || '')) { cache.jobs[id] = b; changed = true; }
+        });
+        if (rc.exps && (!cache.exps || String(rc.exps.at || '') > String(cache.exps.at || ''))) { cache.exps = rc.exps; changed = true; }
+      }
+      if (by.chat) Object.keys(by.chat).forEach(k => {
+        const b = by.chat[k]; if (!Array.isArray(b)) return;
+        if (!chats[k] || chats[k].length < b.length) { chats[k] = b; changed = true; }
+      });
+      if (by.pos) Object.keys(by.pos).forEach(id => { if (!pos[id]) { pos[id] = by.pos[id]; changed = true; } });
+      if (changed) {
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (e) {}
+        saveChat(); useChat(focusJob); rot.base = null;
+      }
+      pulled = true;
+      schedulePush();                                      // 이 기기에만 있던 것도 올린다
+    } catch (e) { console.warn('kg sync pull', e); }
+    return changed;
+  }
+  { const sc = saveCache, sch = saveChat, sp = savePos;
+    saveCache = function () { sc(); schedulePush(); };
+    saveChat = function () { sch(); schedulePush(); };
+    savePos = function () { sp(); schedulePush(); }; }
+
   async function open() {
+    await pullRemote();
     renderJobList();
     renderLegend();
     renderChat();

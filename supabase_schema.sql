@@ -136,3 +136,13 @@ alter table public.crawl_history enable row level security;
 create policy "owner only" on public.crawl_history for all to authenticated using ((select private.is_owner())) with check ((select private.is_owner()));
 
 alter table public.crawl_history add column if not exists error_items jsonb;
+
+
+-- 지식그래프 동기화 (PC ↔ 휴대폰): 추출 결과(cache)·대화(chat)·노드 위치(pos)
+create table if not exists public.kg_store (
+  id         text primary key,
+  data       jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.kg_store enable row level security;
+create policy "owner only" on public.kg_store for all to authenticated using ((select private.is_owner())) with check ((select private.is_owner()));
