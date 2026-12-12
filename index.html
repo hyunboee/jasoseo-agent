@@ -1121,17 +1121,31 @@
   </nav>
 
   <!-- 토스트 알림 컨테이너 -->
+  <div id="manual-q-modal" class="hidden fixed inset-0 bg-slate-900/65 z-[150] flex items-center justify-center p-4 select-text">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-5">
+      <div class="text-base font-bold text-slate-800 mb-1">✍️ 자소서 문항을 직접 입력해 주세요</div>
+      <div id="mq-job" class="text-xs font-semibold text-indigo-700 mb-2"></div>
+      <p class="text-xs text-slate-600 mb-2 leading-relaxed">공고에서 자소서 문항을 찾지 못했어요. 문항을 한 줄에 하나씩 입력하고 <b>완료</b>를 누르면, 입력한 문항으로 이어서 진행해요. 글자수는 줄 끝에 (700자)처럼 적으면 반영돼요.</p>
+      <div class="flex items-center gap-1.5 mb-1.5 text-[11px] text-slate-600"><span class="font-semibold">기본 글자수</span><input id="mq-limit" type="number" min="50" step="50" value="700" class="w-16 border border-slate-200 rounded px-1.5 py-0.5 text-right" /><span>자 (줄에 글자수가 없을 때 적용)</span></div>
+      <textarea id="mq-text" rows="7" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm" placeholder="1. 지원동기와 입사 후 포부를 서술하시오 (700자)&#10;2. 직무 관련 경험을 서술하시오 (800자)"></textarea>
+      <div class="flex justify-end gap-2 mt-3">
+        <button onclick="mqFinish(false)" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-600">건너뛰기</button>
+        <button onclick="mqFinish(true)" class="px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white">완료</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="app.js?v=v112"></script>
-  <script src="coach.js?v=v112"></script>
-  <script src="graph.js?v=v112"></script>
-  <script src="match.js?v=v112"></script>
-  <script src="runfx.js?v=v112"></script>
+  <script src="app.js?v=v113"></script>
+  <script src="coach.js?v=v113"></script>
+  <script src="graph.js?v=v113"></script>
+  <script src="match.js?v=v113"></script>
+  <script src="runfx.js?v=v113"></script>
 
   <script>
     // ===== 버전 표시 (우측 상단). 커밋 직전에 stamp.sh 가 숫자를 올린다 =====
-    const APP_BUILD = {v:'v112',date:'12-12 11:28'};
+    const APP_BUILD = {v:'v113',date:'12-12 23:10'};
     (function () {
       const el = document.createElement('div');
       el.id = 'app-version';

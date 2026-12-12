@@ -1972,6 +1972,30 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
       return { text: cur, len: cur.length, ok: cur.length <= limit, inRange: inRange(cur), min, max };
     }
 
+    // RUN 중 문항을 못 찾았을 때: 직접 입력받는 창 ([완료]를 누르면 입력한 문항으로 이어서 진행)
+    let mqResolve = null, mqJob = null;
+    function askManualQuestions(job) {
+      return new Promise(res => {
+        mqResolve = res; mqJob = job;
+        document.getElementById('mq-job').textContent = `${job.company || ''} · ${job.role || ''}`;
+        document.getElementById('mq-text').value = job.manualQuestions || '';
+        document.getElementById('mq-limit').value = job.manualDefaultLimit || 700;
+        document.getElementById('manual-q-modal').classList.remove('hidden');
+        setTimeout(() => document.getElementById('mq-text').focus(), 50);
+      });
+    }
+    function mqFinish(ok) {
+      let text = '';
+      if (ok) {
+        text = document.getElementById('mq-text').value.trim();
+        if (!text) { showToast('자소서 문항을 입력해 주세요.', 'error'); return; }
+        if (mqJob) mqJob.manualDefaultLimit = Number(document.getElementById('mq-limit').value) || 700;
+      }
+      document.getElementById('manual-q-modal').classList.add('hidden');
+      const r = mqResolve; mqResolve = null; mqJob = null;
+      if (r) r(ok ? text : null);
+    }
+
     // RUN 누르면 먼저 "무엇을 하고 프롬프트에 뭐가 들어가는지" 알려 주고, 실행을 눌러야 시작한다
     let pendingRunIds = null;
     function runJobsByIds(ids) {
@@ -2041,6 +2065,7 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
         if (!job) continue;
         const label = `${i + 1}/${ids.length} · ${job.company}`;
         prog.textContent = `작성 중 ${label}`;
+        for (let attempt = 0; ; attempt++) {
         try {
           await generateEssaysForJob(job, (step, stage) => { if (window.RunFX && stage) RunFX.update({ job: job.company, role: job.role, idx: i + 1, total: ids.length, stage, step }); setRunBanner(stage ? { job: `${ids.length > 1 ? `[공고 ${i + 1}/${ids.length}] ` : ''}${job.company}`, stage, step } : `${label} — ${step}`); });
           done++; okNames.push(job.company);
@@ -2049,12 +2074,22 @@ ${cur}`, { json: true, label: '📏 글자수 맞추기 › 부족분 문단 추
           saveState();
           renderJobList();
           if (String(selectedJobId) === id) { renderCenterPanel(); renderEditor(); }
+          break;
         } catch (err) {
+          // 문항을 못 찾으면 그 자리에서 직접 입력받고, [완료]를 누르면 입력한 문항으로 이 공고를 이어서 진행한다
+          if (err.code === 'NO_QUESTIONS' && attempt === 0) {
+            setRunBanner(`${label} — 자소서 문항을 직접 입력해 주세요`);
+            const typed = await askManualQuestions(job);
+            if (typed) { job.manualQuestions = typed; saveState(); continue; }
+          }
           const msg = err.message || String(err);
           problems.push(`• ${job.company}: ${msg}`);
           if (err.code === 'NO_QUESTIONS') { job.needsQuestions = true; runSelected.delete(id); saveState(); } // 문항을 입력하기 전엔 다음 RUN 에 또 끼지 않게 체크 해제
-          if (/quota|429|RESOURCE_EXHAUSTED|API key|API_KEY|permission|Gemini API 오류/i.test(msg) && err.code !== 'NO_QUESTIONS') { fatal = true; break; }
+          if (/quota|429|RESOURCE_EXHAUSTED|API key|API_KEY|permission|Gemini API 오류/i.test(msg) && err.code !== 'NO_QUESTIONS') { fatal = true; }
+          break;
         }
+        }
+        if (fatal) break;
       }
       setRunBanner('');
       if (window.RunFX) RunFX.stop(done > 0, done, ids.length);
